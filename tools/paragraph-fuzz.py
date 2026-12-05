@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare random plain-TeX paragraphs with pdftex, command for command.
+r"""Compare random plain-TeX paragraphs with pdftex, command for command.
 
     tools/paragraph-fuzz.py [SEED] [COUNT]
 
