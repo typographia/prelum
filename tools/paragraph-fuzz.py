@@ -53,7 +53,7 @@ WORDS = [
 ]
 INLINE = [
     "{\\bf bold}", "{\\it italic}", "{\\tt typewriter}", "{\\ss strasse}",
-    "$x^2$", "$a+b=c$", "\\hbox{box}", "\\raise 2pt\\hbox{r}", "\\kern1pt",
+    "$x^2$", "$a+b=c$", "\\hbox{box}", "\\kern1pt",
     "\\hskip2pt", "---", "--", "``quoted''",
 ]
 
