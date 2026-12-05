@@ -85,7 +85,6 @@ pdfpagesattr
 pdfpkmode
 pdfpkresolution
 pdfprependkern
-pdfprimitive
 pdfprotrudechars
 pdfptexuseunderscore
 pdfpxdimen
@@ -124,7 +123,6 @@ pdfximagebbox
 
 # XeTeX extras
 creationdate
-primitive
 
 # LuaTeX extras
 adjustspacing
