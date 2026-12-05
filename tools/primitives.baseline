@@ -303,13 +303,11 @@ beginL
 beginR
 clubpenalties
 currentifbranch
-currentiflevel
 currentiftype
 displaywidowpenalties
 efcode
 endL
 endR
-gluetomu
 ifpdfabsdim
 ifpdfabsnum
 ifpdfprimitive
@@ -322,11 +320,7 @@ lastlinefit
 leftmarginkern
 letterspacefont
 lpcode
-mutoglue
 pagediscards
-parshapedimen
-parshapeindent
-parshapelength
 predisplaydirection
 quitvmode
 rightmarginkern
