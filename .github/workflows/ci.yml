@@ -54,6 +54,13 @@ jobs:
       - name: Build the CLI with Lua
         run: cargo build -p prelum-cli --features lua --locked
 
+      - name: Install the reference TeX Live tree
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            texlive-latex-base texlive-latex-recommended texlive-pictures \
+            texlive-fonts-recommended
+
       - name: Extract the corpus
         run: tools/pgf-corpus.py --out .tmp/corpus --manual-prelude
 
