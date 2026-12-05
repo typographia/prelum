@@ -281,11 +281,9 @@ beginL
 beginR
 endL
 endR
-leftmarginkern
 letterspacefont
 pagediscards
 predisplaydirection
-rightmarginkern
 savinghyphcodes
 savingvdiscards
 showgroups
