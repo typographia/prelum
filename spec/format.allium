@@ -1,0 +1,164 @@
+-- allium: 3
+-- Prelum M2 -- format files: \dump and the state it carries.
+--
+-- Reference: store_fmt_file (tex.web:23767), undump (tex.web:23799) and
+-- <If dumping is not allowed, abort> (tex.web:23819).
+--
+-- A format is a cache, not a contract (docs/07-spec.md 4.5).  It holds the
+-- tables a run builds up -- the eqtb, the macro bodies, the font table, the
+-- hyphenation tries, the catcode table -- and any release MAY invalidate it.
+-- It is never a TeX .fmt, which is a memory image of mem[] and eqtb: Prelum
+-- has no such arrays, and reusing their encoding would import their layout
+-- into a design that exists to avoid it.
+--
+-- Not modelled here: \everyjob at load time, the page list (TeX ejects it
+-- before dumping, Prelum has no page builder yet), \patterns after a format
+-- has been loaded (they are INITEX-only), and reading pdftex's .fmt.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule EveryNameKeepsItsNamespace {
+    when: NamesRoundTrip(it)
+
+    ensures:
+        -- A control symbol \a is single_base+c and a hashed name is a hash
+        -- entry (tex.web:7430), so the two never collide: \csname
+        -- a\endcsname spells the control symbol (tex.web:7783), and a
+        -- one-character name that is already hashed stays hashed.  The
+        -- format records which namespace a name came from, so \ifx can
+        -- still tell them apart after a load.
+        TheTwoNamesRemainDistinct(it)
+}
+
+rule EveryMeaningRoundTrips {
+    when: MeaningsRoundTrip(it)
+
+    ensures:
+        -- Every variant of Meaning -- primitive, macro, register alias,
+        -- character token, math character, parameter -- is written with its
+        -- own tag, so a loaded \let means what it meant when dumped.
+        EveryMeaningComesBackIdentical(it)
+}
+
+rule AMacroBodyLosesItsSourcePosition {
+    when: MacroBodyReloaded(it)
+
+    ensures:
+        -- A body token remembers where it was written; that source is not in
+        -- the new run.  Tokens come back with SourceSpan::SYNTHETIC, so a
+        -- diagnostic points at the use site instead of at a byte offset in a
+        -- file the run never opened.
+        TheBodyTokensAreSynthetic(it)
+}
+
+rule EveryRegisterKeepsItsValue {
+    when: RegistersRoundTrip(it)
+
+    ensures:
+        -- Counts, dimens, skips, mu-skips, token lists, the five code tables
+        -- and the named parameters are all state a document can assign.
+        EveryRegisterComesBackIdentical(it)
+}
+
+rule TheCatcodesSurvive {
+    when: CatcodesRoundTrip(it)
+
+    ensures:
+        -- The catcode table and \endlinechar are part of what a format
+        -- establishes, so the tokenizer of the loaded run agrees with the
+        -- tokenizer that wrote the file.
+        TheTableComesBackIdentical(it)
+}
+
+rule EveryFontKeepsItsMetrics {
+    when: FontsRoundTrip(it)
+
+    ensures:
+        -- A font is its name, its size, its \fontdimen list and its TFM.  The
+        -- format carries the metric file as a TFM image, so a loaded run needs
+        -- no font files to set a character at the same width.
+        TheGlyphWidthIsUnchanged(it)
+}
+
+rule TheHyphenationTablesSurvive {
+    when: HyphenationRoundTrips(it)
+
+    ensures:
+        -- \patterns and \hyphenation are INITEX-only, so a format is the only
+        -- way a production run ever sees them.
+        ThePatternsAndExceptionsComeBack(it)
+}
+
+rule ABoxRegisterKeepsItsList {
+    when: BoxRegistersRoundTrip(it)
+
+    ensures:
+        -- Box registers are memory in TeX and are dumped with it (tex.web:23860).
+        -- A box comes back with its list, its dimensions, its glue set and the
+        -- parameter name of each glue node.
+        TheListComesBackIdentical(it)
+}
+
+rule AFormatFromAnotherEngineIsRefused {
+    when: FormatFromAnotherEngineLoaded(it)
+
+    ensures:
+        -- The header names the engine that wrote the file.  A mismatch is a
+        -- clean error, never a reinterpretation of the bytes: the format is a
+        -- cache, and a cache that does not match its engine is stale.
+        TheLoadFailsWithAnEngineError(it)
+}
+
+rule ACorruptFormatIsRefused {
+    when: CorruptFormatLoaded(it)
+
+    ensures:
+        -- A truncated file, a bad checksum, an unknown tag or a section that
+        -- does not end where its length says are all refused, because a
+        -- half-applied format is worse than no format.
+        TheLoadFailsWithACorruptError(it)
+}
+
+rule ADumpEndsTheRun {
+    when: DumpExecuted(it)
+
+    ensures:
+        -- \dump has the stop command code (tex.web:20471), so the run ends and
+        -- the host writes the file.  Prelum stops at once: there is no page to
+        -- eject yet.
+        TheRunStopsWithDumped(it)
+}
+
+rule ADumpInsideAGroupIsRefused {
+    when: DumpExecutedInAGroup(it)
+
+    ensures:
+        -- The user is not allowed to dump a format file unless save_ptr=0
+        -- (tex.web:23815).  Prelum reports the same error and does not dump;
+        -- where TeX would then succumb, Prelum keeps going.
+        TheDumpIsRefused(it)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- P1. What the file is.  A nine-byte magic, a format version, a hash of the
+--     engine identity, the payload length and a checksum of the payload,
+--     followed by length-prefixed sections.  Every field is a fixed-width
+--     integer or a length-prefixed byte string: no padding, no floats, no
+--     endianness ambiguity, so the same state always writes the same bytes.
+--
+-- P2. What is not written.  The open lists and the page.  TeX dumps only
+--     after its_all_over has ejected everything (tex.web:20486); Prelum has no
+--     page builder, so \dump discards whatever is on the page and writes the
+--     tables only.  The open groups are checked instead, which is what makes
+--     the lists empty in the case that matters.
+--
+-- P3. Loading.  A load builds a fresh Interpreter -- the same seed the writer
+--     started from -- and replays the sections in order.  Names are interned
+--     in id order, so every control-sequence id is the id it was; a name that
+--     does not get its recorded id means the seed changed, which is a corrupt
+--     file, not a different one.

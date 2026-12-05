@@ -1,0 +1,71 @@
+-- allium: 3
+-- Prelum L1 — \pdfsavepos and the position it records.
+--
+-- Reference: the whatsit (pdftex.web:35229), what out_what does with it in
+-- DVI mode (pdftex.web:36170), and the two last_items that read it back
+-- (pdftex.web:9879).
+--
+-- A \pdfsavepos says nothing to the driver: it is a marker that records
+-- where it sits when the page it belongs to is shipped.  TikZ uses it to
+-- find the absolute position of a node on the page; the .aux file carries
+-- the numbers from one run to the next.
+--
+-- The page list is ours, so the position is known while the page is still a
+-- box -- but it is read at shipout all the same, because that is when the
+-- page's coordinates are final and when pdfTeX reads it.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule ASavePositionIsAWhatsit {
+    when: ASavePositionIsWritten(it)
+
+    ensures:
+        -- The node takes no room and prints as \pdfsavepos
+        -- (pdftex.web:35767); the DVI writer writes nothing for it, because
+        -- out_what only records the position (pdftex.web:36170).
+        TheNodeTakesNoRoom(it)
+        ItPrintsAsASavePosition(it)
+        NothingIsDrawnForIt(it)
+}
+
+rule ThePositionIsReadWhenThePageShips {
+    when: ALastPositionIsRead(it, axis)
+
+    ensures:
+        -- \pdflastxpos and \pdflastypos are last_items: they are read as
+        -- values with \the and do not expand.  The value is the position of
+        -- the last \pdfsavepos on a page that has been shipped, in scaled
+        -- points; a save position that never shipped does not change it.
+        TheAnswerIsTheLastShippedPosition(it, axis)
+}
+
+rule ThePositionIsMeasuredFromThePageCorner {
+    when: ALastPositionIsRead(it, axis)
+
+    requires:
+        ASavePositionWasShipped(it)
+
+    ensures:
+        -- In DVI mode the position is measured from the page's top-left
+        -- corner: the DVI origin puts that corner one inch inside
+        -- (4736286sp, pdftex.web:36175), x grows to the right including
+        -- \hoffset, and y grows up from the bottom of the page, whose
+        -- height is \pdfpageheight or -- when that is zero -- the page box
+        -- plus \voffset and the two one-inch margins.
+        TheAnswerIsMeasuredFromTheCorner(it, axis)
+}
+
+rule APositionThatNeverShipsChangesNothing {
+    when: ASavePositionIsWritten(it)
+
+    requires:
+        ThePageWasNotShipped(it)
+
+    ensures:
+        -- \pdflastxpos keeps what the last shipped page left, and zero
+        -- before the first page: pdfTeX only assigns the value in out_what,
+        -- while the page is written (pdftex.web:36170).
+        TheLastPositionIsUnchanged(it)
+}

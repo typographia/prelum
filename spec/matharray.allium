@@ -1,0 +1,89 @@
+-- allium: 3
+-- Prelum L3 — environments: `matrix`, `cases`, `align` and their relatives.
+--
+-- Reference: amsmath's matrix/cases/align environments and ratex's
+-- environments.rs, which reads the same `&` and `\\` as cells and rows.
+--
+-- The parser reads the environment name after `\begin`, splits cells at
+-- `&` and rows at `\\`, and stops at `\end{name}`; the conversion makes
+-- every column as wide as its widest cell and stacks the rows.  MathML is a
+-- `mtable`, which is the element environments exist for.
+--
+-- Not modelled: `array`'s column specification (`{lcr|}`), `\hline`,
+-- `\multicolumn`, and the equation numbers of `align`.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule AnEnvironmentIsAGrid {
+    when: AnEnvironmentIsRead(it, name)
+
+    ensures:
+        -- The cells between `\begin{name}` and `\end{name}`, split at `&`
+        -- and `\\`, become a grid of items.
+        TheBodyIsAGrid(it)
+}
+
+rule AMatrixHasDelimiters {
+    when: AnEnvironmentIsRead(it, name)
+
+    ensures:
+        -- `pmatrix`, `bmatrix`, `Bmatrix`, `vmatrix` and `Vmatrix` wrap
+        -- the grid in their pair; `matrix` has none; `cases` has only the
+        -- left brace.
+        TheDelimitersAreTheEnvironments(it)
+}
+
+rule AnAlignAlternatesItsColumns {
+    when: ANamedEnvironmentIsRead(it, name)
+
+    requires:
+        TheEnvironmentIsAligned(name)
+
+    ensures:
+        -- `align` alternates right and left at its `&` points, which is
+        -- how the relation symbols line up.
+        TheColumnsAlternate(it)
+}
+
+rule AMismatchedEndIsAnError {
+    when: AnEnvironmentIsRead(it, name)
+
+    requires:
+        TheEndNamesAnotherEnvironment(it)
+
+    ensures:
+        -- `\begin{matrix}...\end{pmatrix}` is refused rather than closed
+        -- by a name it did not open with.
+        TheFormulaIsRefused(it)
+}
+
+rule AnAmpersandOutsideAnEnvironmentIsAnError {
+    when: AnAlignmentTabIsRead(it, command)
+
+    requires:
+        TheTabIsOutsideAnEnvironment(it)
+
+    ensures:
+        -- `&` is a cell boundary and nothing else; a formula with no
+        -- environment around it refuses it instead of setting `&` as a
+        -- character of family 0.
+        TheFormulaIsRefused(it)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- P1. The spacing.  Columns are `\arraycolsep` apart (half an em at ten
+--     point) and rows are a `\baselineskip` apart, with `\lineskip` as the
+--     least gap, as in an `\halign`.
+--
+-- P2. The width.  Every column is as wide as its widest cell, and a cell
+--     is boxed to that width and lined up in it: centered for a matrix,
+--     flush left for `cases`, right then left for `align`.
+--
+-- P3. The reference point.  The grid's reference point is moved to the
+--     axis so a delimiter around it centers there, which is what
+--     `\left(\begin{matrix}...\end{matrix}\right)` expects.

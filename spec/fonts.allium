@@ -1,0 +1,248 @@
+-- allium: 3
+-- Prelum L1 — font identifiers and \fontdimen.
+--
+-- Reference: tex.web:10784 (the null font), 11210 (scan_font_ident), 11249
+-- (find_font_dimen), 11276 (the error message).
+--
+-- L1 knows a font by number, name, its \fontdimen parameters and the metric
+-- file it came from.  The file is parsed by prelum-font-tfm, which is L2; the
+-- engine reads it through a FontSource, so it does no I/O of its own.
+--
+-- Not modelled here, and specified in prose below instead:
+--   * the em and ex units, which need a current font's quad and x-height.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule NullFontIsTheFirstFont {
+    when: InterpreterCreated(it)
+
+    requires:
+        true
+
+    ensures:
+        -- tex.web:10784: font 0 is nullfont, with seven zero parameters, and
+        -- it exists before any \font runs.
+        FontCount(it) = 1
+        FontName(it, 0) = "nullfont"
+        FontParameterCount(it, 0) = 7
+}
+
+rule FontLoadsAMetricFile {
+    when: FontLoaded(it, name, size)
+
+    requires:
+        TheMetricFileExists(it, name)
+
+    ensures:
+        -- new_font (tex.web:23347) reads the file and gives the identifier
+        -- its parameters, so \font\a=cmr10 makes \fontdimen2\a 218453sp.
+        FontParametersAreTheMetrics(it)
+
+        -- The identifier is defined as the null font *before* the file name
+        -- is scanned (tex.web:23367).  That is what makes `\font\a=cmr10
+        -- \a x` set the text in \a: the `at`/`scaled` test reads the `\a`
+        -- that follows the name as a font identifier and puts it back.
+        FontParametersAreTheMetrics(it)
+}
+
+rule FontAtSizeScalesTheMetrics {
+    when: FontLoaded(it, name, size)
+
+    requires:
+        AnAtSizeWasGiven(it)
+
+    ensures:
+        -- store_scaled multiplies every metric by the at size, so cmr10 at
+        -- 12pt has a space of 262144sp instead of 218453.
+        FontParametersAreScaledToTheAtSize(it)
+}
+
+rule FontScaledScalesTheMetrics {
+    when: FontLoaded(it, name, size)
+
+    requires:
+        AScaleFactorWasGiven(it)
+
+    ensures:
+        -- scaled 500 means half the design size, so the space is 109226sp.
+        FontParametersAreScaledByTheThousandth(it)
+}
+
+rule AFailedLoadLeavesTheNullFont {
+    when: FontLoaded(it, name, size)
+
+    requires:
+        TheMetricFileIsMissing(it, name)
+
+    ensures:
+        -- define(u,set_font,null_font) runs before the file is read
+        -- (tex.web:23367), so a failed load still leaves an identifier,
+        -- pointing at the null font, and reports why.
+        TheIdentifierIsTheNullFont(it)
+        Reported(it, "not loadable")
+}
+
+rule AFontAlreadyLoadedIsReused {
+    when: AFontIsDefined(it, identifier, name, size)
+
+    requires:
+        TheFileIsAlreadyLoadedAtTheSize(it, name, size)
+
+    ensures:
+        -- @<If this font has already been loaded@> (tex.web:23408) jumps to
+        -- common_ending with the record that is already there, so no second
+        -- one is made and the parameters and \fontdimen list are shared.
+        TheFontCountIsUnchanged(it)
+        -- common_ending still runs font_id_text(f):=t (tex.web:23372), so
+        -- the record answers to the identifier that named it last.
+        TheIdentifierNamesTheRecord(it, identifier)
+}
+
+rule AFontAtAnotherSizeIsASecondRecord {
+    when: AFontIsDefined(it, identifier, name, size)
+
+    requires:
+        TheFileIsLoadedAtAnotherSize(it, name, size)
+
+    ensures:
+        -- The comparison is on the name and the size alone (tex.web:23411),
+        -- so an at or scaled size makes a record of its own with its own
+        -- parameters.
+        AFontRecordIsAdded(it)
+}
+
+rule FontIsLocalToItsGroup {
+    when: FontLoaded(it, name, size)
+
+    requires:
+        TheFontIsDefinedInAGroup(it)
+
+    ensures:
+        -- \font is an ordinary assignment, so the group restores the old
+        -- meaning of the identifier (tex.web:23372 uses define, not global).
+        TheIdentifierIsRestoredAfterTheGroup(it)
+}
+
+rule FontDimenAssignsAParameter {
+    when: FontDimenAssigned(it, f, n, v)
+
+    requires:
+        true
+
+    ensures:
+        -- Parameters are numbered from one: \fontdimen1 is the first.
+        FontParameter(it, f, n) = v
+}
+
+rule FontDimenGrowsTheLastFont {
+    when: FontDimenAssigned(it, f, n, v)
+
+    requires:
+        IsLastFont(it, f)
+        n > FontParameterCount(it, f)
+
+    ensures:
+        -- tex.web:11286: the last font loaded may be given more parameters,
+        -- and the new ones are zero.
+        FontParameterCount(it, f) = n
+        FontParameter(it, f, n) = v
+}
+
+rule FontDimenReportsAFontThatIsFull {
+    when: FontDimenAssigned(it, f, n, v)
+
+    requires:
+        not IsLastFont(it, f)
+        n > FontParameterCount(it, f)
+
+    ensures:
+        -- "Font x has only N fontdimen parameters" (tex.web:11276).
+        Reported(it, "has only")
+        FontParameterCount(it, f) = FontParameterCountBefore(it, f)
+}
+
+rule FontDimenRejectsZero {
+    when: FontDimenAssigned(it, f, n, v)
+
+    requires:
+        n <= 0
+
+    ensures:
+        -- There is no parameter 0; TeX reports the same message and the list
+        -- is untouched.  The value is still scanned, so nothing is left over.
+        Reported(it, "has only")
+        FontParameterCount(it, f) = FontParameterCountBefore(it, f)
+}
+
+rule FontDimenRequiresAFontIdentifier {
+    when: FontDimenAssigned(it, f, n, v)
+
+    requires:
+        TheTokenAfterTheNumberIsNotAFont(it)
+
+    ensures:
+        -- "Missing font identifier": the token is put back, the null font is
+        -- used, and the dimension is still scanned.
+        Reported(it, "Missing font identifier")
+        f = 0
+}
+
+rule FontParametersAreNotSavedByGroups {
+    when: GroupEnded(it)
+
+    requires:
+        AParameterWasAssignedInThisGroup(it, f, n)
+
+    ensures:
+        -- font_info is not on the save stack: \fontdimen is global, so a
+        -- group does not undo it.
+        FontParameter(it, f, n) = TheAssignedValue(it, f, n)
+}
+
+rule FontIntegerAssignmentTakesEffect {
+    when: FontIntegerAssigned(it, f, which, v)
+
+    requires:
+        TheFontWasIdentified(it)
+
+    ensures:
+        -- \hyphenchar and \skewchar are per-font integers
+        -- (assign_font_int, tex.web:23326): the character that enables
+        -- hyphenation and the character whose kerns position an accent, both
+        -- -1 when there is none.
+        FontIntegerValue(it, f, which) = v
+}
+
+rule FontIntegersAreNotSavedByGroups {
+    when: GroupEnded(it)
+
+    requires:
+        AFontIntegerWasAssignedInThisGroup(it, f, which)
+
+    ensures:
+        -- Like the parameters, they live in the font table and not on the save
+        -- stack: a group does not undo them.  A register assigned in the same
+        -- group is undone, which is what makes the difference observable.
+        FontIntegerValue(it, f, which) = TheAssignedValue(it, f, which)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- F1. The last font.  "Last" means the highest font number, which is the one
+--     \font created most recently.  TeX allows only that font to grow,
+--     because growing an earlier one would move the parameter base of every
+--     font after it (tex.web:11280).
+--
+-- F2. em and ex.  Both need the current font's quad and x-height, which are
+--     \fontdimen 6 and 5 of that font.  Without \font there is no current
+--     font, so scan_dimen reports an illegal unit.
+--
+-- F3. \hyphenchar and \skewchar.  The null font starts with a hyphen for
+--     \hyphenchar (45) and -1 for \skewchar, which is what iniTeX gives it
+--     (tex.web:10784).  The primitives are a pair: assign_font_int reads a font
+--     identifier, an optional equals, and an integer, and writes one of the two
+--     fields.  Neither has a range check, and neither is saved by a group.

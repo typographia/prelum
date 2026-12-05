@@ -1,0 +1,78 @@
+-- allium: 3
+-- Prelum L3 — `\mathchoice`.
+--
+-- Reference: the `choice_node` (tex.web:13581), its four mlists
+-- (tex.web:22146) and the first pass that replaces it with a style node
+-- and the correct choice (tex.web:14371).
+--
+-- TeX writes `cur_style div 2` to pick one of four branches and splices
+-- that mlist into the list where the choice node stood.  The other three
+-- are thrown away.  The choice is made when the list is converted, not
+-- when it is read, so a call can build one list and set it at any style,
+-- and a choice inside a superscript sees script style.
+--
+-- Not modelled: `\mathpalette`, which is a macro that calls `\mathchoice`
+-- with the current style as its first argument.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule AChoiceTakesTheBranchOfTheCurrentStyle {
+    when: AChoiceIsSet(it, choice, style)
+
+    ensures:
+        -- Display, text, script and script_script style take the first,
+        -- second, third and fourth list respectively (tex.web:14372).
+        TheChosenBranchIsUsed(it, style)
+}
+
+rule AChoiceLeavesTheOtherBranchesOut {
+    when: AChoiceIsSet(it, choice, style)
+
+    ensures:
+        -- Only the chosen branch is spliced into the list; the other
+        -- three mlists are discarded, so their items are never converted.
+        OnlyOneBranchIsSet(it)
+}
+
+rule AChoiceInAScriptUsesTheScriptStyle {
+    when: AChoiceIsSet(it, choice, style)
+
+    ensures:
+        -- A choice inside a superscript or subscript is converted with
+        -- the script style of the field, not with the style of the atom
+        -- the script belongs to.
+        TheInnerStyleDecidesTheBranch(it)
+}
+
+rule AStyleCommandInsideABranchApplies {
+    when: AChoiceIsSet(it, choice, style)
+
+    ensures:
+        -- The chosen branch is spliced in place, so a style command in it
+        -- changes the style for the items and choices that follow.
+        TheBranchIsSplicedIntoTheList(it)
+}
+
+rule AChoiceIsReadAsFourLists {
+    when: AChoiceIsRead(it, command)
+
+    ensures:
+        -- `\mathchoice` reads four braced mlists and makes one item; a
+        -- missing field is an error with its byte offset.
+        TheFourFieldsBecomeTheChoice(it)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- P1. The style node.  TeX turns the choice node into a style node whose
+--     subtype is the current style.  That changes nothing for the list,
+--     so this crate splices only the chosen branch; a caller that needs
+--     the style node itself can put an explicit style command in it.
+--
+-- P2. Recursion.  A choice inside a group or a script field belongs to
+--     that sublist and is expanded when the sublist is converted, with
+--     the style the sublist starts in.

@@ -1,0 +1,134 @@
+-- allium: 3
+-- Prelum L3 — scripts: `^` and `_`.
+--
+-- Reference: sub_sup (tex.web:22183), make_scripts (tex.web:14883),
+-- clean_box (tex.web:14173), the math-symbol parameters (tex.web:13815)
+-- and script_space (tex.web:5314).
+--
+-- A script is a field, not a box: it is set at the script style of the atom
+-- it belongs to, and the style and the shift only become known when the list
+-- is converted.  Keeping the field unset until then is what lets a caller
+-- build a list once and lay it out at any style.
+--
+-- Not modelled: \limits and \nolimits, which belong to the large operators,
+-- and the ligature/kern pass that can make two adjacent characters one atom.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule ASuperscriptIsSetAboveTheNucleus {
+    when: ASuperscriptIsAttached(it, atom, field)
+
+    ensures:
+        -- clean_box sets the field at sup_style, and make_scripts shifts it
+        -- up by the larger of sup1/sup2/sup3 and the superscript's depth
+        -- plus a quarter of the x-height; a box nucleus also pushes it out
+        -- by its own height minus sup_drop (tex.web:14928).
+        TheFieldIsSetInTheSupStyle(it, field)
+        TheBoxIsShiftedUpByTheClearance(it, atom)
+}
+
+rule ASubscriptIsSetBelowTheNucleus {
+    when: ASubscriptIsAttached(it, atom, field)
+
+    ensures:
+        -- The subscript shifts down by the larger of sub1 and its own
+        -- height minus four fifths of the x-height; a box nucleus also
+        -- pushes it out by its depth plus sub_drop (tex.web:14919).
+        TheFieldIsSetInTheSubStyle(it, field)
+        TheBoxIsShiftedDownByTheClearance(it, atom)
+}
+
+rule TheScriptsClearEachOther {
+    when: BothScriptsAreAttached(it, atom)
+
+    ensures:
+        -- With both present the gap is at least four default rule
+        -- thicknesses; if it is not, the subscript moves down and then both
+        -- move up until the superscript clears four fifths of the x-height
+        -- (tex.web:14945).
+        TheGapIsAtLeastFourRules(it)
+        TheSuperscriptClearsTheXHeight(it)
+}
+
+rule TheItalicCorrectionOffsetsTheSuperscript {
+    when: ASuperscriptIsAttached(it, atom, field)
+
+    requires:
+        ASubscriptIsAlsoAttached(it, atom)
+
+    ensures:
+        -- With a subscript present the correction is not a kern after the
+        -- character: it becomes the superscript's shift to the right
+        -- (tex.web:14856, tex.web:14956).
+        TheCorrectionIsTheSuperscriptsShift(it, atom)
+}
+
+rule AScriptGroupIsSetInTheScriptStyle {
+    when: AScriptGroupIsAttached(it, atom, group)
+
+    ensures:
+        -- A braced field is a math list of its own, converted at the script
+        -- style rather than at the style of the atom it belongs to
+        -- (tex.web:14173).
+        TheGroupIsConvertedInTheScriptStyle(it, group)
+}
+
+rule AnAlreadyCleanScriptBoxIsReused {
+    when: AScriptIsSet(it, field)
+
+    requires:
+        TheFieldIsASingleUnshiftedBox(it)
+
+    ensures:
+        -- clean_box uses a box that is already clean as it stands rather
+        -- than packing another hbox around it (tex.web:14193), which is why
+        -- `\mbox` in a superscript adds no box level of its own.
+        TheBoxIsUsedAsItIs(it)
+}
+
+rule AScriptBoxCarriesScriptSpace {
+    when: AScriptIsSet(it, field)
+
+    ensures:
+        -- \scriptspace is added to the width of the script box, which is
+        -- why a superscript does not touch what follows it (tex.web:14917).
+        TheBoxIsWiderByTheScriptSpace(it)
+}
+
+rule AScriptIsAttachedToItsAtom {
+    when: AScriptMarkerIsRead(it, marker)
+
+    ensures:
+        -- The field goes to the atom at the end of the list; when the list
+        -- ends in something else, a dummy atom is made to carry it
+        -- (tex.web:22183).
+        TheLastAtomCarriesTheField(it)
+}
+
+rule ADoubleScriptIsAnError {
+    when: ASecondMarkerIsRead(it, marker)
+
+    ensures:
+        -- TeX reports "Double superscript" and recovers; the parser refuses
+        -- the formula, because a silent recovery would set a different
+        -- formula from the one that was written.
+        TheRunStopsWithItsPosition(it)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- P1. The field is one token: a braced group, a character, or a command that
+--     is a character.  A class command or a spacing command in a script is
+--     an error: a field has no class, and a script cannot be made of glue.
+--
+-- P2. A script with no atom in front -- `^2` or `{}^2` -- gets a dummy
+--     ordinary atom with an empty nucleus, which is what TeX's `sub_sup`
+--     appends when the tail is not a noad.
+--
+-- P3. The four style commands inside a script group still apply, because the
+--     group is a list like any other; the script style is only its starting
+--     point.

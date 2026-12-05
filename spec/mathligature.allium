@@ -1,0 +1,80 @@
+-- allium: 3
+-- Prelum L3 — math ligatures and kerns.
+--
+-- Reference: `make_ord` (tex.web:14759), the ligature/kern program
+-- (tex.web:10585), the eight ligature operations (tex.web:10600) and the
+-- character fields (tex.web:10576).
+--
+-- Two adjacent characters of one family are not always two characters: the
+-- font may join them into a ligature, or ask for a kern between them.  The
+-- rewrite happens while the list is converted, before anything is measured,
+-- because a ligature can merge the two atoms into one or put a third between
+-- them.
+--
+-- Not modelled: the boundary characters TeX puts before and after a run of
+-- text, because a formula has no words in it here.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule ALigatureMergesTwoAtoms {
+    when: ALigatureIsApplied(it, first, second)
+
+    ensures:
+        -- The first atom takes the ligature character and the second leaves
+        -- the list, so what was two atoms is one (tex.web:14812).
+        ThePairBecomesOneAtom(it)
+}
+
+rule AKernGoesBetweenTwoCharacters {
+    when: AKernIsApplied(it, first, second)
+
+    ensures:
+        -- A kern instruction puts a kern node between the two atoms, with
+        -- the value the font's kerning table gives (tex.web:14803).
+        TheKernFollowsTheFirstCharacter(it)
+}
+
+rule ALigatureNeedsTwoBareCharacters {
+    when: ALigatureIsConsidered(it, first, second)
+
+    requires:
+        TheFirstAtomHasNoScripts(it, first)
+
+    ensures:
+        -- Only a character without a subscript or a superscript is looked
+        -- up in the program; a scripted atom is passed over
+        -- (tex.web:14763).
+        ThePairIsLookedAt(it)
+}
+
+rule TheSecondAtomsScriptsMoveToTheFirst {
+    when: ALigatureIsApplied(it, first, second)
+
+    ensures:
+        -- When the second atom carries a subscript or a superscript, the
+        -- merged atom inherits it, because the two atoms are now one
+        -- (tex.web:14814).
+        TheFieldsMoveToTheFirstAtom(it)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- P1. The program.  A character with a ligature tag names the first entry of
+--     its program; each entry names the character it applies to, a skip
+--     count, and either a ligature operation or a kern.  A skip of 128 ends
+--     the program, and the first entry may itself be a restart that gives
+--     the real address.
+--
+-- P2. The operations.  The eight ligature codes 4a+2b+c insert the
+--     character, delete the first atom when b is zero and the second when c
+--     is zero, and then pass over a characters.  The implementation follows
+--     the four cases TeX folds them into: change the first, change the
+--     second, insert between, or merge.
+--
+-- P3. The family.  Both atoms must be characters of the same family, and
+--     the second must be one of the six ordinary kinds.  A group, a
+--     fraction or an operator with limits is never part of a ligature.

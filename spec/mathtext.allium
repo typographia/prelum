@@ -1,0 +1,112 @@
+-- allium: 3
+-- Prelum L3 — text in a formula: `\text{...}`.
+--
+-- Reference: LaTeX's `\text` and `\mbox`, which leave math mode and set
+-- words in the document's text font.  This crate has no text mode: it takes
+-- the text face from `MathFonts::text_font`, which defaults to family zero,
+-- and sets the characters with the font's own space.  It is a box in the
+-- formula, not a math list, so it has no classes, styles, spacing or
+-- scripts of its own.
+--
+-- Not modelled: hyphenation, font changes inside the text, and characters
+-- outside the 8-bit TFM range.  A caller with a Unicode text face can
+-- implement `MathFonts` and lay the text out itself; the parser refuses
+-- those characters here.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule TextIsSetInTheTextFont {
+    when: TextIsSet(it, atom, style)
+
+    requires:
+        TheTextFontIsPresent(style)
+
+    ensures:
+        -- Each character is one glyph node in the text font at the style's
+        -- size, with no italic correction after it.
+        TheCharactersBecomeGlyphs(it)
+}
+
+rule ASpaceIsTheFontsInterwordGlue {
+    when: ATextSpaceIsSet(it, atom, style)
+
+    ensures:
+        -- A space is the font's interword glue: fontdimen 2 for the width,
+        -- 3 for the stretch and 4 for the shrink, not a kern and not a
+        -- math unit.
+        TheSpaceIsTheFontsGlue(it)
+}
+
+rule TextKeepsItsSpaces {
+    when: TextIsRead(it, command)
+
+    ensures:
+        -- The parser does not run the math scanner inside the text: a run
+        -- of spaces is one space, braces are transparent grouping, and
+        -- `\{`, `\}`, `\%`, `\$` and the rest stand for themselves.
+        ThePiecesAreTheWrittenCharacters(it)
+}
+
+rule TextHasNoMathSpacing {
+    when: TextIsSet(it, atom, style)
+
+    ensures:
+        -- No mu glue and no italic kern is inserted between the glyphs:
+        -- the spacing table and make_ord belong to the math list, not to
+        -- this box.
+        OnlyGlyphsAndSpacesAreAppended(it)
+}
+
+rule TextIsAnOrdinaryAtom {
+    when: TextIsRead(it, command)
+
+    ensures:
+        -- `\text` makes one ordinary atom whose nucleus is the pieces, so
+        -- it takes part in the spacing table like any other ord atom.
+        TheTextIsOneOrdinaryAtom(it)
+}
+
+rule ATextWordUsesTheFontsLigatureProgram {
+    when: ATextWordIsSet(it, word, style)
+
+    requires:
+        TheFontHasALigatureProgramForTheWord(word)
+
+    ensures:
+        -- A run of characters is handed to `set_word`, which runs the
+        -- font's lig/kern program (tex.web:20230): `fi` may become one
+        -- ligature glyph, and a kern may stand between two characters.
+        -- The program is in `prelum-font-tfm`, shared with the
+        -- interpreter and the hyphenation pass.
+        TheWordIsSetAsAWhole(it)
+}
+
+rule ATextVariantNamesItsFamily {
+    when: ATextVariantIsRead(it, command)
+
+    ensures:
+        -- `\textbf`, `\textit`, `\textsf` and `\texttt` set the same
+        -- text in another family: six, one, five and seven, the slots
+        -- plain.tex's `\bf`, `\it`, `\sf` and `\tt` use.
+        TheFamilyIsTheVariants(it)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- P1. The size.  The text font is asked for the size of the style the
+--     formula is in, so text inside a script is set at script size.  TeX's
+--     `\text` uses the document's current text size instead; a caller that
+--     needs that supplies a `text_font` that ignores the size.
+--
+-- P2. The pieces.  A character is stored as a byte, not as a math char, so
+--     `\text{a+b}` keeps the `+` as the character `+` rather than reading
+--     it as a binary operator.  Consecutive characters form one word;
+--     a space ends the word, so a ligature never crosses a space.
+--
+-- P3. The boundary.  An unknown command, a non-ASCII character, or an
+--     unclosed brace inside the text is an error with its byte offset; the
+--     crate does not guess at a text font's encoding.

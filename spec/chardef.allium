@@ -1,0 +1,120 @@
+-- allium: 3
+-- Prelum L1 — \chardef and \mathchardef.
+--
+-- Reference: char_def_code and math_char_def_code (tex.web:22911),
+-- scan_char_num (tex.web:8629), the fifteen-bit range check that reports
+-- "Bad mathchar", define (tex.web:22873), scan_something_internal's
+-- char_given and math_char_given cases (tex.web:8374), and print_cmd_chr's
+-- hex printing (tex.web:6355).
+--
+-- Why it exists: these are the first primitives that make a *meaning* rather
+-- than a table entry.  The control sequence becomes a value that behaves as
+-- an integer wherever a number is scanned, prints itself in hex under \show,
+-- is copied by \let and compared by value under \ifx.  \countdef and
+-- \dimendef are the register versions of the same idea; \chardef and
+-- \mathchardef are the constant ones, and trip.tex needs \mathchardef at
+-- line 26.
+--
+-- The number \mathchardef takes is fifteen bits: class, family and character
+-- packed together.  L1 keeps it whole; the math builder (L2) is what splits
+-- it.  That is why \the of a math character prints 10752 and not 42.
+--
+-- Not modelled here, and specified in prose instead:
+--   * using the character to set type, which needs boxes (L2);
+--   * \mathchar and \delimiter, the primitives that build the same
+--     fifteen-bit values inline;
+--   * the meaning of the class and family bits.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule CharDefMakesACharacter {
+    when: CharDefined(it, cs, n)
+
+    requires:
+        TheValueIsACharacterCode(it, n)
+
+    ensures:
+        -- \chardef\a=65 makes \a the integer 65: \the\a prints 65, and
+        -- \count0=\a stores it.
+        TheValueOf(it, cs) = n
+}
+
+rule CharDefRejectsABadCharacterCode {
+    when: CharDefined(it, cs, n)
+
+    requires:
+        not TheValueIsACharacterCode(it, n)
+
+    ensures:
+        -- "Bad character code (256)" (tex.web:8629), and the meaning is 0.
+        Reported(it, "Bad character code")
+        TheValueOf(it, cs) = 0
+}
+
+rule MathCharDefMakesAFifteenBitValue {
+    when: MathCharDefined(it, cs, n)
+
+    requires:
+        TheValueFitsInFifteenBits(it, n)
+
+    ensures:
+        -- \mathchardef\b="2A00 makes \b 10752, the whole value.
+        TheValueOf(it, cs) = n
+}
+
+rule MathCharDefRejectsABadMathChar {
+    when: MathCharDefined(it, cs, n)
+
+    requires:
+        not TheValueFitsInFifteenBits(it, n)
+
+    ensures:
+        -- "Bad mathchar (32768)" — a different message from \chardef's,
+        -- because the range is the fifteen bits of a math character.
+        Reported(it, "Bad mathchar")
+        TheValueOf(it, cs) = 0
+}
+
+rule CharDefIsLocal {
+    when: GroupEnded(it)
+
+    requires:
+        ACharacterWasDefinedInThisGroup(it, cs)
+
+    ensures:
+        -- The meaning is in the eqtb, so the save stack restores it, and
+        -- \global is what escapes the group.
+        TheValueOf(it, cs) = TheValueBeforeTheGroup(it, cs)
+}
+
+rule CharDefComparesByValue {
+    when: MeaningsCompared(it, a, b)
+
+    requires:
+        BothAreCharacterDefinitions(it, a, b)
+
+    ensures:
+        -- \ifx is true for two \chardefs of the same number, and false
+        -- for a \chardef and a \mathchardef of that number: the command
+        -- differs even when the number does not.
+        TheComparisonIsEqualityOfValues(it, a, b)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- C1. The optional equals.  \chardef\a=65 and \chardef\a 65 mean the
+--     same thing: scan_optional_equals is what makes the = a comment.
+--
+-- C2. The two ranges.  A character code is 0..=255, the same range as
+--     \catcode's; a math character is 0..=0x7FFF, which is one bit less than
+--     \mathcode's 0..=0x8000, because \mathcode's top bit is the
+--     active-character flag and a math character has no such flag.
+--
+-- C3. Why these are meanings and not tables.  If \chardef wrote into a
+--     table, \let\x=\a would copy a number rather than a meaning and
+--     \ifx\a\c would have to know about tables.  As meanings, both are
+--     the same comparison every other meaning uses.

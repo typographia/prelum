@@ -1,0 +1,143 @@
+-- allium: 3
+-- Prelum L1 — the discretionary break, and the tail kern.
+--
+-- Reference: append_discretionary (tex.web:21388), build_discretionary
+-- (tex.web:21412), delete_last (tex.web:21256) and the last_item case of
+-- scan_something_internal (tex.web:8543).
+--
+-- \discretionary{pre}{post}{no} marks a place a line may break.  The three
+-- groups are set in restricted horizontal mode, one at a time: the closing
+-- brace of one is the opening brace of the next.  When a break is taken the
+-- first list ends the line before it and the second starts the line after;
+-- when no break is taken the third list stands in its place.
+--
+-- Not modelled here, and specified in prose instead:
+--   * the space factor, which TeX resets to 1000 in each sublist; the
+--     interpreter does that too, and spec/spacefactor.allium owns the value;
+--   * math mode, where TeX refuses a non-empty third list.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule ADiscretionaryTakesThreeLists {
+    when: ADiscretionaryIsWritten(it, pre, post, no_break)
+
+    ensures:
+        -- One node holds the three lists (tex.web:21412), and each list is
+        -- set in restricted horizontal mode, so a box may not contain a
+        -- \vskip and a paragraph may not end inside one.
+        OneNodeHoldsTheThreeLists(it)
+        TheListsAreInRestrictedHorizontalMode(it)
+}
+
+rule AnExplicitHyphenIsADiscretionary {
+    when: AnExplicitHyphenIsWritten(it)
+
+    ensures:
+        -- `\\-` appends one discretionary node whose pre-break list is the
+        -- hyphen character of the current font (tex.web:21399).  The hyphen
+        -- is set only when the line breaks there: there is nothing to put
+        -- after the break and nothing to stand in its place.
+        ThePreBreakListIsTheHyphen(it)
+}
+
+rule ADiscretionaryStartsAParagraph {
+    when: ADiscretionaryIsWrittenInVerticalMode(it)
+
+    ensures:
+        -- A discretionary is horizontal material, so in vertical mode it
+        -- starts a paragraph first, indented like a character
+        -- (tex.web:21388).
+        AParagraphStarts(it)
+}
+
+rule AnUnpenaltyRemovesTheTailPenalty {
+    when: AnUnpenaltyIsWritten(it)
+
+    ensures:
+        -- `remove_item(penalty_node)` (tex.web:21256): the tail penalty goes
+        -- and `\lastpenalty` reads whatever the tail is now.
+        TheTailPenaltyIsGone(it)
+}
+
+rule AnImproperDiscretionaryListIsDeleted {
+    when: ADiscretionaryListIsBuilt(it, list)
+
+    requires:
+        TheListHoldsSomethingElse(list)
+
+    ensures:
+        -- Only boxes, rules, kerns, characters and ligatures may stand in a
+        -- discretionary list.  TeX reports the list and deletes it from the
+        -- first offender on (tex.web:21465).
+        Reported(it, "Improper discretionary list")
+        TheListEndsAtTheOffender(it)
+}
+
+rule AUnkernRemovesTheTailKern {
+    when: AUnkernIsWritten(it)
+
+    requires:
+        TheTailIsAKern(it)
+
+    ensures:
+        -- The tail node is removed and nothing else is touched
+        -- (delete_last, tex.web:21256).
+        TheTailKernIsGone(it)
+        TheRestOfTheListIsUnchanged(it)
+}
+
+rule TheLastKernIsTheTailKern {
+    when: ALastKernIsRead(it)
+
+    requires:
+        TheTailIsAKern(it)
+
+    ensures:
+        -- \lastkern is the width of the tail kern, and zero when the tail is
+        -- something else (tex.web:8543).  A discretionary puts its third list
+        -- after itself, so that list's last node is the tail: the \kern in
+        -- \discretionary{}{}{\kern2pt} is what \lastkern reports, and
+        -- \unkern refuses to take it.
+        TheValueIsTheTailKernsWidth(it)
+}
+
+rule TheLastSkipIsTheTailGlue {
+    when: ALastSkipIsRead(it)
+
+    requires:
+        TheTailIsAGlue(it)
+
+    ensures:
+        -- \lastskip is the whole glue specification of the tail node, not just
+        -- its width: `glue_val: if type(tail)=glue_node then
+        -- cur_val:=glue_ptr(tail)` (tex.web:8535).  latex.ltx stores it with
+        -- `\@tempskipa\lastskip` and later adds it back, so the stretch and
+        -- shrink orders have to survive the round trip.
+        TheValueIsTheTailGlue(it)
+}
+
+rule TheLastNodeTypeNamesTheTail {
+    when: ALastNodeTypeIsRead(it)
+
+    ensures:
+        -- \lastnodetype is `type(tail)+1`, and `unset_node+2` when the tail
+        -- is past the node types the command knows (pdftex.web:10057).  An
+        -- empty list is -1.  The numbers are pdfTeX's: hbox 1, vlist 2,
+        -- rule 3, ins 4, mark 5, adjust 6, ligature 7, disc 8, whatsit 9,
+        -- math 10, glue 11, kern 12, penalty 13.
+        TheValueIsTheTailNodesType(it)
+}
+
+rule TheLastSkipOfANonGlueTailIsZero {
+    when: ALastSkipIsRead(it)
+
+    requires:
+        not TheTailIsAGlue(it)
+
+    ensures:
+        -- A tail that is not glue leaves the value at `zero_glue`
+        -- (tex.web:8529), which is 0pt with no stretch or shrink.
+        TheValueIsZero(it)
+}

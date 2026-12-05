@@ -1,0 +1,296 @@
+-- allium: 3
+-- Prelum M1 — alignments: \halign and \valign.
+--
+-- Reference: init_align (tex.web:15327), align_peek (tex.web:15510),
+-- init_row (tex.web:15532), init_col (tex.web:15560), fin_col
+-- (tex.web:15587), fin_row (tex.web:15719) and fin_align (tex.web:15743).
+--
+-- An alignment is a preamble of column templates and a stream of rows.  Each
+-- entry is set in a level of its own and packed into an unset box; the boxes
+-- get their final widths when the alignment ends.  \halign sets its entries
+-- in internal vertical mode and stacks the rows vertically; \valign is the
+-- transpose, with the entries in restricted horizontal mode.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule AnAlignmentStartsAtHalignOrValign {
+    when: AlignmentCommandSeen(it, kind)
+
+    ensures:
+        -- init_align pushes an alignment level, negates the mode and scans
+        -- the spec and the preamble (tex.web:15327).
+        AnAlignmentIsActive(it)
+        ThePreambleIsScanned(it)
+}
+
+rule AValignInVerticalModeStartsAParagraph {
+    when: ValignSeenInVerticalMode(it)
+
+    ensures:
+        -- `vmode+valign` belongs to the list that puts the token back and
+        -- starts a paragraph (tex.web:21104); read again in horizontal
+        -- mode, the token is the `hmode+valign` case that opens the
+        -- alignment.  Dropping it instead leaves the preamble as text and
+        -- every `\cr` in it misplaced.
+        AParagraphStarts(it)
+        TheAlignmentIsReadAgain(it)
+}
+
+rule AnAlignmentEndsWithItsGroup {
+    when: TheAlignmentGroupCloses(it)
+
+    ensures:
+        -- The closing group may be a `}` or a control sequence that means
+        -- one.  `\halign\bgroup...\egroup` is how LaTeX starts and ends
+        -- an alignment, and `align_peek` reads the right brace through the
+        -- meaning (tex.web:15510).
+        TheRowsAreSet(it)
+}
+
+rule AnAlignmentUsesItsSpecForWidthNotHeight {
+    when: AnAlignmentIsSpecifiedTo(it, target)
+
+    ensures:
+        -- The spec sizes the entries, so the rows of a `\halign to 100pt`
+        -- are 100pt wide.  The stack that holds them takes its natural size:
+        -- the target must not be read as the stack's height, or the
+        -- alignment comes out as tall as it is wide.
+        TheAlignmentIsAsWideAsItsTarget(it)
+        TheAlignmentIsAsTallAsItsRows(it)
+}
+
+rule APreambleCharacterComesThroughItsMeaning {
+    when: PreambleTokenIsRead(it, token)
+
+    requires:
+        TheTokenMeansACharacter(it, token)
+
+    ensures:
+        -- `get_token` (tex.web:15441) hands back the character, not the
+        -- control sequence that means it.  `\@sharp` is `\let\@sharp=#`,
+        -- and LaTeX's array preamble is built from it.
+        TheCharacterStandsInTheTemplate(it)
+}
+
+rule ALeadingTabStartsThePeriodicPart {
+    when: ALeadingTabIsSeen(it)
+
+    ensures:
+        -- A tab at the very start of the first template sets `cur_loop` and
+        -- scanning continues after it (tex.web:15466); when the preamble runs
+        -- out, its columns repeat from there -- the whole tail, one column
+        -- at a time, so the column after the last is the first of the tail
+        -- again, not a copy of the one before it (tex.web:15625).
+        -- `\span\preamble` relies on this because amsmath's preamble begins
+        -- with `&`; pgf's matrix preamble ends with an empty template and a
+        -- cell/padding pair, which is the tail that repeats.
+        ThePreambleRepeatsFromThatColumn(it)
+}
+
+rule AUtemplateEndsByRunningOut {
+    when: TheUTemplateIsExhausted(it)
+
+    ensures:
+        -- The u template has no end marker: `end_token_list` sets
+        -- `align_state` to zero when the list runs out (tex.web:7007), and
+        -- the scanner continues with the cell.  This is what a look-ahead
+        -- inside the template sees: `\futurelet` in
+        -- `\pgf@matrix@startcell` tests whether the cell is empty by asking
+        -- for the token after the template, and a marker token there would
+        -- make every cell look non-empty.
+        TheAlignStateIsZero(it)
+        TheCellIsTheNextInput(it)
+}
+
+rule ThePreambleIsScannedIntoColumns {
+    when: PreambleTokenSeen(it, token)
+
+    requires:
+        AnAlignmentIsActive(it)
+
+    ensures:
+        -- # splits a column's template into the part before the entry and
+        -- the part after it; \tabskip between columns is scanned rather
+        -- than copied (tex.web:15461).
+        EachColumnHasTwoTemplates(it)
+}
+
+rule ATabMarkEndsAColumn {
+    when: TabMarkSeen(it)
+
+    requires:
+        AnAlignmentIsActive(it)
+
+    ensures:
+        -- fin_col packages the entry into an unset box, appends the tabskip
+        -- glue and starts the next column's template (tex.web:15587).
+        TheEntryIsPackaged(it)
+        TheNextColumnStarts(it)
+}
+
+rule ACarriageReturnEndsARow {
+    when: CarriageReturnSeen(it)
+
+    requires:
+        AnAlignmentIsActive(it)
+
+    ensures:
+        -- fin_row packages the row into an unset box and appends it to the
+        -- enclosing list (tex.web:15719).
+        TheRowIsPackaged(it)
+        TheNextRowStarts(it)
+}
+
+rule AnOmittedEntryUsesNoTemplate {
+    when: OmitSeen(it)
+
+    ensures:
+        -- init_col sets align_state to zero and inserts no u template, so
+        -- the entry is scanned with no column material around it
+        -- (tex.web:15560).
+        NoTemplateIsInserted(it)
+}
+
+rule ASpanMergesColumns {
+    when: SpanSeen(it)
+
+    ensures:
+        -- \span leaves the current column's alignrecord in force for the
+        -- next one, so the entry's width counts for every column it covers
+        -- (tex.web:15602).
+        TheEntrySpansTheNextColumn(it)
+}
+
+rule ANoalignLeavesTheRow {
+    when: NoalignSeen(it)
+
+    ensures:
+        -- The material of \noalign is contributed in the enclosing mode,
+        -- between two rows (tex.web:15510).
+        TheMaterialGoesBetweenRows(it)
+        -- \noalign opens a save level but no nest (tex.web:15514), so the
+        -- material runs at the alignment's own level and sees its
+        -- `\prevdepth`; an assignment it makes -- `\nointerlineskip` in
+        -- plain.tex's `\overrightarrow` -- is still in force when the next
+        -- row ends.
+        TheMaterialSeesTheAlignmentsPrevdepth(it)
+}
+
+rule ARowTakesItsInterlineGlueWhenItEnds {
+    when: ARowEnds(it, row)
+
+    ensures:
+        -- TeX appends the row to the enclosing vertical list in `fin_row`
+        -- (tex.web:15723), so `append_to_vlist` measures the interline glue
+        -- against the `\prevdepth` the previous row and any `\noalign`
+        -- material left, and then sets `\prevdepth` to the row's depth
+        -- (tex.web:20896).  Measuring at `fin_align` would give every row
+        -- but the last the last row's value instead.
+        TheRowCarriesItsInterlineGlue(it)
+        TheRowsDepthBecomesPrevdepth(it)
+}
+
+rule TheColumnsAreAsWideAsTheirWidestEntry {
+    when: AlignmentEnded(it)
+
+    ensures:
+        -- w_j = max over i<=j of (w_ij - sum of the tabskips and widths in
+        -- between), the formula of tex.web:15779.
+        EachColumnTakesTheWidthOfItsWidestEntry(it)
+}
+
+rule ASpannedEntrySetsItsColumns {
+    when: AlignmentEnded(it)
+
+    requires:
+        AnEntrySpansMoreThanOneColumn(it)
+
+    ensures:
+        -- A spanned entry is set to the combined width of its columns and
+        -- the tabskips between them (tex.web:15860).
+        TheEntryTakesTheCombinedWidth(it)
+}
+
+rule ARunningRuleSpansTheAlignment {
+    when: AlignmentEnded(it)
+
+    requires:
+        TheRowHoldsARunningRule(it)
+
+    ensures:
+        -- A rule with a running dimension is extended to the boundaries of
+        -- the alignment (tex.web:15845).
+        TheRuleIsExtended(it)
+}
+
+rule EachEntryTakesTheRowsHeightAndDepth {
+    when: AlignmentRowPacked(it, row)
+
+    requires:
+        TheRowsEntriesHaveDifferentHeights(it, row)
+
+    ensures:
+        -- fin_align gives every unset box in a row the row's own height and
+        -- depth, not the maximum of its own content (tex.web:15937).  A
+        -- strut in one column then sizes the running rules of the next, so
+        -- \hline's | rules span the whole row instead of stopping at the
+        -- height of the glyph in their own cell.
+        TheEntriesShareTheRowsHeightAndDepth(it, row)
+}
+
+rule TheAlignmentEndsAtTheClosingBrace {
+    when: ClosingBraceSeen(it)
+
+    requires:
+        AnAlignmentIsActive(it)
+
+    ensures:
+        -- fin_align sets the unset boxes and appends the result to the
+        -- enclosing list (tex.web:15743).
+        TheAlignmentIsAppendedToTheEnclosingList(it)
+}
+
+rule ANestedAlignmentRestoresTheAlignState {
+    when: AnAlignmentEnds(it)
+
+    requires:
+        AnotherAlignmentIsOpen(it)
+
+    ensures:
+        -- push_alignment saves align_state before the alignment's own `{`
+        -- is read, and pop_alignment gives it back (tex.web:15284, 15289,
+        -- 15300).  A \halign nested in an alignment cell therefore leaves
+        -- the outer one able to see its next tab and \cr at state zero.
+        -- Counting the opening brace twice instead leaves a tab mark
+        -- misplaced and the outer alignment's second column lost.
+        TheEnclosingAlignmentKeepsItsState(it)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- P1. The scanner's alignment state.  align_state counts braces relative to
+--     the alignment: it is -1000000 while the preamble is scanned and
+--     +1000000 while a row is set, and a tab mark, \cr, \span or \omit fires
+--     its template only at zero.  A brace makes the difference.
+--
+-- P2. What is not here.  \noalign inside \valign, display alignments with
+--     \eqalignno, and \everycr's interaction with \noalign's group are
+--     carried by the same code paths but not specified separately.
+--
+-- P3. The result is a list, not a box.  fin_align sets the rows and links
+--     them into the enclosing list: a \halign's rows are hboxes on a
+--     vertical list, taking the interline glue `append_to_vlist` computes,
+--     and a \valign's columns are vboxes on a horizontal one.  A display
+--     alignment is spliced between the display skips the same way
+--     (tex.web:22622), and after it the enclosing `\prevdepth` is the depth
+--     of its last row (tex.web:22633).  Packing the rows into one box would
+--     change the vertical structure the DVI shows.
+--
+-- P3. The order of setting.  The widths are computed from the natural sizes
+--     of the unset boxes, the preamble is packed into a prototype box whose
+--     tabskip glue is set once, and every row is then packed to that
+--     prototype's natural width, so all rows agree on where the columns are.

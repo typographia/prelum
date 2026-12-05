@@ -1,0 +1,99 @@
+-- allium: 3
+-- Prelum L1 — the interaction modes.
+--
+-- Reference: interaction (tex.web:1747), set_interaction (tex.web:23431) and
+-- new_interaction (tex.web:23452).
+--
+-- The four primitives set how TeX reports errors.  This engine collects
+-- diagnostics and keeps going instead of stopping at the terminal, so the mode
+-- does not change the run yet; what this spec pins is the value, that it is
+-- global, and that the assignment hook sees it.
+--
+-- Not modelled here, and specified in prose instead:
+--   * error recovery and the terminal stops the modes control;
+--   * the selector, so output reaches the transcript in every mode.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule EveryRunStartsInErrorStopMode {
+    when: InterpreterCreated(it)
+
+    requires:
+        true
+
+    ensures:
+        -- tex.web:1758: interaction:=error_stop_mode.
+        Interaction(it) = ErrorStop
+}
+
+rule AModePrimitiveSetsTheInteraction {
+    when: InteractionSet(it, mode)
+
+    requires:
+        true
+
+    ensures:
+        -- new_interaction stores its argument and does nothing else.
+        Interaction(it) = mode
+}
+
+rule TheModeNumberIsTheMode {
+    when: TheModeNumberIsRead(it)
+
+    ensures:
+        -- \interactionmode reports the mode as 0 batch, 1 nonstop,
+        -- 2 scroll, 3 errorstop (pdftex.web:37739).
+        TheValueIsTheModesNumber(it)
+}
+
+rule ABadModeNumberIsReported {
+    when: TheModeNumberIsSetTo(it, n)
+
+    requires:
+        TheNumberIsOutsideZeroToThree(it)
+
+    ensures:
+        -- A number outside 0 to 3 is reported as "Bad interaction mode" and
+        -- the mode keeps the value it had (pdftex.web:37753).
+        TheBadModeIsReported(it)
+        Interaction(it) = TheModeFromBefore(it)
+}
+
+rule TheInteractionIsNotRestoredByAGroup {
+    when: GroupEnded(it)
+
+    requires:
+        AModeWasSetInThisGroup(it)
+
+    ensures:
+        -- interaction is a program variable, not an eqtb entry, so the save
+        -- stack does not touch it.
+        Interaction(it) = TheModeThatWasSet(it)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- I1. The value.  batch_mode is 0, nonstop_mode 1, scroll_mode 2 and
+--     error_stop_mode 3 (tex.web:1747).  The order matters to TeX because the
+--     error routine compares modes with < and >; the engine keeps the four as
+--     an enum and compares nothing yet.
+--
+-- I2. The line break.  new_interaction calls print_ln before storing the
+--     mode, so each of the four primitives starts a new line on the terminal
+--     and in the transcript.  The engine's transcript is that terminal, so it
+--     records the newline.
+--
+-- I3. An assignment.  set_interaction is in @<Assignments@> (tex.web:23448),
+--     so \afterassignment fires after it, even though nothing is scanned and
+--     nothing else changes.
+--
+-- I4. What the mode would change.  At error_stop_mode TeX stops at every
+--     opportunity to interact, at scroll_mode only at the terminal, at
+--     nonstop_mode never, and at batch_mode it also suppresses terminal
+--     output.  None of that exists yet: diagnostics are always collected and
+--     the run always continues, and the transcript always records the
+--     terminal.

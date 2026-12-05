@@ -1,0 +1,113 @@
+-- allium: 3
+-- Prelum L1/L2 — \vsplit, and the vertical breaker it shares with the page
+-- builder's insertions.
+--
+-- Reference: the primitive (tex.web:20993), the vsplit function
+-- (tex.web:19047), vert_break (tex.web:18914) and prune_page_top
+-- (tex.web:18869).
+--
+-- \vsplit<n> to <dimen> cuts the top off \box<n> and hands it to the
+-- surrounding box context, exactly as \box<n> would.  The top is the best
+-- initial segment of the list for a box of the height asked for, and it is
+-- packed at that height whatever its natural size.  The rest stays in the
+-- register, with its leading glue dropped and \splittopskip put before its
+-- first box.
+--
+-- What counts as a breakpoint is the same as on a page: a glue after any
+-- node whose type is below math_node -- a box, a rule, a whatsit, a mark, an
+-- insertion -- a kern followed by a glue, and a penalty anywhere.  The break
+-- is costed by the badness of the height so far plus the penalty, and the end
+-- of the list ejects, so a box that cannot be cut that way is cut at the end.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule AVsplitTakesTheTopOfTheBox {
+    when: ABoxIsSplit(it, register, height)
+
+    ensures:
+        -- The result is a vbox of exactly the height asked for, holding the
+        -- material before the best break (tex.web:19065).
+        TheResultIsAVboxOfThatHeight(it, height)
+        TheResultHoldsTheMaterialBeforeTheBreak(it)
+}
+
+rule TheRemainderReplacesTheRegister {
+    when: ABoxIsSplit(it, register, height)
+
+    ensures:
+        -- \box<n> becomes the material after the break, packed naturally,
+        -- with its leading glue, kerns and penalties dropped and
+        -- \splittopskip put before its first box, shortened by that box's
+        -- height (tex.web:18869).
+        TheRegisterHoldsTheMaterialAfterTheBreak(it)
+        TheRemainderStartsWithSplitTopSkip(it)
+}
+
+rule AnEmptyRemainderLeavesTheBoxVoid {
+    when: ABoxIsSplitAtItsEnd(it, register)
+
+    ensures:
+        -- A box that was entirely extracted leaves the register void
+        -- (tex.web:19062).
+        TheRegisterIsVoid(it)
+}
+
+rule AVsplitNeedsAVbox {
+    when: AVsplitIsAskedForAnHbox(it)
+
+    ensures:
+        -- \vsplit needs a \vbox; an \hbox is reported and left alone, and
+        -- the result is void (tex.web:19073).
+        TheHboxIsReported(it)
+        TheResultIsVoid(it)
+}
+
+rule AVsplitNeedsItsTo {
+    when: AVsplitIsWrittenWithoutTo(it)
+
+    ensures:
+        -- The keyword \to is required; when it is missing TeX reports it and
+        -- scans the dimension anyway (tex.web:20996).
+        TheMissingToIsReported(it)
+        TheDimensionIsStillRead(it)
+}
+
+rule AVsplitKeepsTheBoxsLevel {
+    when: ABoxIsSplit(it, register, height)
+
+    ensures:
+        -- \vsplit writes \box<n> at the level it already has (tex.web:19063):
+        -- the old box is not saved, and a save an earlier \setbox made is
+        -- not superseded.  An output routine that does
+        -- \setbox255=\copy255 then \vsplit255 to 55pt therefore gets the
+        -- page back when its group ends, which is how TeX reports a routine
+        -- that did not empty \box255.
+        TheRegisterKeepsItsLevel(it)
+}
+
+rule TheSplitDepthIsSplitMaxDepth {
+    when: ABoxIsSplit(it, register, height)
+
+    ensures:
+        -- \splitmaxdepth limits the result's depth, and the excess moves
+        -- into its height, which is what vpackage does at the height it was
+        -- given (tex.web:19065).
+        TheResultDepthIsAtMostSplitMaxDepth(it)
+}
+
+rule AWhatsitBeforeAGlueStillAllowsABreak {
+    when: ABoxIsSplit(it, register, height)
+
+    requires:
+        TheBoxStartsWithAWhatsitFollowedByAGlue(it)
+
+    ensures:
+        -- `precedes_break` is `type(p)<math_node`, so a whatsit (8) is a
+        -- node a glue may follow (tex.web:3109).  The break before the glue
+        -- is legal, and a box of height zero takes only the whatsit; the
+        -- glue and what follows stay in the register.
+        TheResultHoldsOnlyTheWhatsit(it)
+        TheRemainderStartsWithTheGlue(it)
+}

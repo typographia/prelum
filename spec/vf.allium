@@ -1,0 +1,65 @@
+-- allium: 3
+-- Prelum L4 — virtual fonts: a metric whose glyphs live in another font.
+--
+-- Reference: the DVI format's `fnt_def` and character records
+-- (`dvicodes.h`, `vfware`'s `vf_parse`), and dvipdfm-x's
+-- `process_vf_file`, which is the C this follows.
+--
+-- Why it exists: `ptmb8t` -- T1-encoded Times bold -- has a metric and no
+-- program at all.  Its `.vf` is a program that draws nothing itself: each
+-- character is a packet of DVI opcodes, and the only thing a renderer needs
+-- from the packet is which character of which base font it sets.  Asking for
+-- `ptmb8t.pfb` is asking for a file that was never shipped, and a document
+-- that fades its title in Times cannot be set without following the `.vf`.
+--
+-- A file is `pre`, a `fnt_def` per base font, one record per character, and
+-- `post`.  It is the DVI's own encoding, which is why the same reader shapes
+-- both.  Not modelled here, and specified in prose instead: a packet that
+-- stacks boxes, rules or moves the pen.  Such a packet has no single glyph,
+-- and its last `set_char` is the closest answer; the driver draws that.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule TheHeaderSaysItIsAVirtualFont {
+    when: AVirtualFontIsRead(it, bytes)
+
+    ensures:
+        -- `pre` is 247 and the identifier that follows is 202
+        -- (dvicodes.h:95).  Anything else is a metric or a DVI and is not
+        -- read as a virtual font.
+        TheBytesAreAVirtualFont(it)
+}
+
+rule AFontDefinitionNamesABaseFont {
+    when: AVirtualFontIsRead(it, bytes)
+
+    ensures:
+        -- `fnt_def1..4` (243..246) give a base font's index and its name,
+        -- and the index is what a character packet's `fnt` opcode selects.
+        -- The name is the map's key to the program, so it has to be kept
+        -- exactly: `ptmb8r`, not the `.pfb` it resolves to.
+        TheBaseFontsAreNamed(it)
+}
+
+rule ACharacterRecordNamesAGlyphInABaseFont {
+    when: ACharacterRecordIsRead(it, code, packet)
+
+    ensures:
+        -- `set_char` (0..127) and `set1..4` (128..131) draw a character in
+        -- whichever font the last `fnt`/`fnt_num` opcode selected -- the
+        -- base font's code, which is not the virtual font's code: the two
+        -- are different encodings of the same character.
+        TheCharacterIsAGlyphOfABaseFont(it, code)
+}
+
+rule APacketThatSetsNoCharacterHasNoGlyph {
+    when: ACharacterRecordIsRead(it, code, packet)
+
+    ensures:
+        -- A packet of rules and skips alone draws no glyph, and a character
+        -- code with no glyph is not an error: the renderer has nothing to
+        -- draw for it, which is what the reference shows too.
+        ACharacterWithoutASetCharHasNoGlyph(it, code)
+}

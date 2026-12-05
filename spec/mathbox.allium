@@ -1,0 +1,139 @@
+-- allium: 3
+-- Prelum L3 — boxes in a formula: `\hbox`, `\vbox`, `\vcenter`.
+--
+-- Reference: the `sub_box` nucleus (tex.web:13505), `make_vcenter`
+-- (tex.web:14455) and the box specifiers of `scan_box` (tex.web:21035).
+--
+-- A box is not a macro that needs the text-mode interpreter.  Its body is
+-- a math list, set at the style of the formula and packed with the same
+-- `hpack` and `vpack` that `prelum-box` already provides.  The ligature
+-- program the text inside it needs is `prelum-font-tfm::set_word`, which
+-- is shared with the interpreter and the hyphenation pass
+-- (prelum-font-tfm/src/word.rs).  Nothing here depends on the eqtb, the
+-- token stream or `prelum-expand`.
+--
+-- Not modelled: `spread` box specs (they need the natural size), a vbox
+-- with more than one line, and font changes inside the body.  Those belong
+-- to the interpreter's text mode, not to a standalone formula.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule AnHboxPacksItsBodyHorizontally {
+    when: ABoxIsSet(it, atom, style)
+
+    requires:
+        TheBoxIsHorizontal(atom)
+
+    ensures:
+        -- The body is one horizontal list; the atom is ordinary and the
+        -- box's width, height and depth are its own (tex.web:13505).
+        TheBodyIsOneHorizontalList(it)
+}
+
+rule AVboxPacksItsBodyVertically {
+    when: ABoxIsSet(it, atom, style)
+
+    requires:
+        TheBoxIsVertical(atom)
+
+    ensures:
+        -- The body is packed as a vertical list of one line, with its
+        -- reference point at that line's depth.
+        TheBodyIsOneVerticalList(it)
+}
+
+rule AVcenterCentersItsBoxOnTheAxis {
+    when: ABoxIsSet(it, atom, style)
+
+    requires:
+        TheBoxIsCentered(atom)
+
+    ensures:
+        -- delta is the height plus depth; the height becomes the axis plus
+        -- half of delta and the depth takes the rest (tex.web:14455).
+        TheBoxIsCenteredOnTheAxis(it)
+}
+
+rule AToDimensionReboxesTheBox {
+    when: ABoxIsSet(it, atom, style)
+
+    requires:
+        TheBoxHasAToDimension(atom)
+
+    ensures:
+        -- `to` sets the width of an hbox and the height of a vbox, leaving
+        -- the other dimensions alone (tex.web:21035).
+        TheWrittenDimensionReplacesTheNaturalOne(it)
+}
+
+rule ABoxIsReadAsOneOrdinaryAtom {
+    when: ABoxIsRead(it, command)
+
+    ensures:
+        -- `\hbox`, `\vbox` and `\vcenter` read one braced body and make one
+        -- ordinary atom; a missing brace or a `spread` spec is an error.
+        TheBoxIsOneOrdinaryAtom(it)
+}
+
+rule ABoxedBodyGetsAFrame {
+    when: AFrameIsRead(it, command)
+
+    ensures:
+        -- `\boxed` and `\fbox` are KaTeX's enclose: 3pt of padding and a
+        -- 0.4pt rule on every side, with the vertical rules reaching
+        -- through the padding so the corners meet.
+        TheBodyIsFramed(it)
+}
+
+rule ACancelledBodyKeepsItsSize {
+    when: ACancelIsRead(it, command)
+
+    ensures:
+        -- The strike does not change the width, height or depth of the
+        -- body, so cancelling a symbol does not move the line it sits on.
+        TheBoxHasTheBodysSize(it)
+}
+
+rule AnXcancelDrawsTwoDiagonals {
+    when: ACancelIsRead(it, command)
+
+    requires:
+        TheCancelIsACross(command)
+
+    ensures:
+        -- `\xcancel` draws both diagonals; `\cancel` and `\bcancel` draw
+        -- one each.
+        TheTwoLinesAreDrawn(it)
+}
+
+rule ASoutDrawsOneLine {
+    when: ACancelIsRead(it, command)
+
+    requires:
+        TheCancelIsAStrike(command)
+
+    ensures:
+        -- `\sout` draws a horizontal line at half the x-height, not a
+        -- diagonal.
+        TheLineIsHorizontal(it)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- P1. Why no new crate.  The algorithms a text box needs are already
+--     separate crates: `prelum-box` for packing, `prelum-font-tfm` for
+--     metrics and the lig/kern program, `prelum-par` for line breaking,
+--     `prelum-hyphen` for hyphenation.  `prelum-expand` is the interpreter
+--     state machine that drives them with an eqtb and a token stream; a
+--     standalone formula has neither, so it uses the algorithms directly.
+--
+-- P2. The class.  A box is an ordinary atom, so `\hbox{a}b` gets no math
+--     spacing between the two; `r_type` sees only the box's class.
+--
+-- P3. The axis.  `\vcenter` reads axis_height from the symbol font of the
+--     style's size, so a caller that leaves it unset centers on the
+--     baseline.

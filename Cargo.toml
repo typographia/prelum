@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/*", "tools/*"]
+members = ["crates/*", "tools/web2rust", "tools/prelum-refgate"]
 
 # Unified development: every crate is a git submodule; the published
 # manifests pin git revisions, and these patches build the local copies.
@@ -20,6 +20,15 @@ prelum-expand = { path = "crates/prelum-expand" }
 
 [patch."https://github.com/typographia/prelum-font-tfm.git"]
 prelum-font-tfm = { path = "crates/prelum-font-tfm" }
+
+[patch."https://github.com/typographia/prelum-font.git"]
+prelum-font = { path = "crates/prelum-font" }
+
+[patch."https://github.com/typographia/prelum-font-otf.git"]
+prelum-font-otf = { path = "crates/prelum-font-otf" }
+
+[patch."https://github.com/typographia/prelum-shape.git"]
+prelum-shape = { path = "crates/prelum-shape" }
 
 [patch."https://github.com/typographia/prelum-box.git"]
 prelum-box = { path = "crates/prelum-box" }
@@ -41,9 +50,6 @@ prelum-type1 = { path = "crates/prelum-type1" }
 
 [patch."https://github.com/typographia/prelum-lua.git"]
 prelum-lua = { path = "crates/prelum-lua" }
-
-[patch."https://github.com/typographia/prelum-font-otf.git"]
-prelum-font-otf = { path = "crates/prelum-font-otf" }
 
 [patch."https://github.com/typographia/prelum-woff2.git"]
 prelum-woff2 = { path = "crates/prelum-woff2" }

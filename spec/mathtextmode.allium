@@ -1,0 +1,94 @@
+-- allium: 3
+-- Prelum L3 — paragraphs in a formula: the optional `text-mode` feature.
+--
+-- Reference: `\hsize` and `post_line_break` (tex.web:17435) for the line
+-- boxes, and `line_break` (tex.web:16054) for the breaks themselves, which
+-- is `prelum-par`.
+--
+-- `\text` and `\hbox` set one unbreakable line: words through
+-- `set_word`, spaces as the font's interword glue.  Neither needs a line
+-- breaker, which is why the feature is off by default.  A paragraph needs
+-- `prelum-par`, and that is the whole extra dependency.
+--
+-- Not modelled: `\vadjust`, `\parshape` beyond what `prelum-par` already
+-- reads, and any text-mode command (`\bf`, `\hspace`, `\par`).  Those need
+-- the interpreter's state machine, not this crate.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule SetTextMakesWordsAndOneSpaceBetweenThem {
+    when: ATextIsSet(it, text, font)
+
+    ensures:
+        -- Each run of non-space characters is one word, set through the
+        -- font's lig/kern program; a space between two words is the font's
+        -- interword glue, fontdimen 2, 3 and 4.
+        TheWordsAndSpacesAreSet(it)
+}
+
+rule ARunOfSpacesIsOneSpace {
+    when: ATextIsSet(it, text, font)
+
+    requires:
+        TheTextHasARunOfSpaces(text)
+
+    ensures:
+        -- TeX reads a line into a buffer and collapses runs of spaces, so
+        -- `a   a` and `a a` set the same list.
+        TheRunBecomesOneGlue(it)
+}
+
+rule SetTextRunsTheLigatureProgram {
+    when: ATextIsSet(it, text, font)
+
+    requires:
+        TheFontHasALigatureProgramForTheText(text)
+
+    ensures:
+        -- The program is `prelum-font-tfm::set_word`, shared with the
+        -- interpreter and the hyphenation pass, so `fi` may become one
+        -- glyph here too.
+        TheWordIsSetAsAWhole(it)
+}
+
+rule AParagraphIsBrokenIntoLines {
+    when: AParagraphIsSet(it, text, params)
+
+    ensures:
+        -- `prelum-par::break_lines` chooses the breaks and the result is
+        -- `hpack`ed to `params.width`, as `post_line_break` does
+        -- (tex.web:17435).
+        TheLinesArePackedToTheWidth(it)
+}
+
+rule PlainParamsClosesTheLastLineWithFilGlue {
+    when: ArgsArePlain(it, width)
+
+    ensures:
+        -- The defaults are plain.tex's: `\parfillskip` is `0pt plus 1fil`,
+        -- `\pretolerance` 100, `\tolerance` 200 and `\linepenalty` 10.
+        TheFillskipHasFilStretch(it)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- P1. Why a feature.  A Markdown renderer that sets `\text{...}` needs one
+--     unbreakable line; a paragraph needs a line breaker.  Splitting them
+--     keeps the default build at two dependencies (`prelum-box` and
+--     `prelum-font-tfm`).
+--
+-- P2. Why not `prelum-expand`.  The text-mode work is `set_word`, the
+--     interword glue, and `break_lines`; all three are in crates below the
+--     interpreter.  `prelum-expand` is the state machine that drives them
+--     with an eqtb, a token stream and macro expansion, and a formula has
+--     none of those.  Even with `text-mode` enabled, the crate's
+--     dependency graph is `prelum-box`, `prelum-font-tfm` and
+--     `prelum-par` (which itself depends on `prelum-hyphen`).
+--
+-- P3. The boundary.  A caller that has tokens, not a string, builds the
+--     node list itself and calls `prelum_par::break_lines`; this module's
+--     `layout_text` is the string-shaped convenience.

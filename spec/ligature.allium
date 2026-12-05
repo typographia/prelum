@@ -1,0 +1,177 @@
+-- allium: 3
+-- Prelum L1 — ligatures and kerns: setting a word as a whole.
+--
+-- Reference: main_control's character case (tex.web:20111), the ligature
+-- loop (tex.web:20230), the lookahead (tex.web:20203), the boundary
+-- character and its program (tex.web:11178), and \noboundary
+-- (tex.web:20046).
+--
+-- A word is not a sequence of glyphs that happens to be adjacent: it is set
+-- as one unit.  The first character of a run holds the cursor, and every
+-- following character is tested against the font's ligature/kern program
+-- before anything is appended, so "fi" never becomes two nodes.
+--
+-- The program is a list of four-byte instructions in the TFM.  Each one
+-- names the character that must follow the current one and an operation:
+-- replace the current character, replace the next one, insert a kern, or
+-- stop.  The operation is applied and the search continues, which is why
+-- "ffi" is one glyph and not two ligatures.
+--
+-- Not modelled here, and specified in prose instead:
+--   * the discretionary node TeX inserts after a word ending in an explicit
+--     hyphen;
+--   * the pass-over bit of the op byte (op codes 4..11), which Prelum
+--     executes as the same operation without the skip.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule ALigatureReplacesItsComponents {
+    when: AWordIsSet(it, word)
+
+    requires:
+        TheProgramLigatesTheFirstTwoCharacters(it, word)
+
+    ensures:
+        -- "fi" in cmr10 is one glyph, ^^L, 5.55557pt wide, not f and i.
+        OneGlyphPerLigature(it, word)
+        TheWidthIsThatOfTheLigature(it, word)
+}
+
+rule ALigatureKeepsItsComponents {
+    when: AWordIsSet(it, word)
+
+    requires:
+        TheProgramLigatesTheFirstTwoCharacters(it, word)
+
+    ensures:
+        -- The node is a ligature, not a plain glyph, and it carries the
+        -- characters it replaced in order (tex.web:3003): "ffi" is one node
+        -- whose component list is f, f, i.  That list is what \showbox
+        -- prints and what hyphenation will read.
+        TheNodeIsALigature(it, word)
+        ItsComponentsAreTheCharactersReplaced(it, word)
+}
+
+rule AKernBecomesAKernNode {
+    when: AWordIsSet(it, word)
+
+    requires:
+        TheProgramKernsThePair(it, word)
+
+    ensures:
+        -- "AV" in cmr10 is A, \kern-1.11113, V (tex.web:20285).
+        AKernNodeStandsBetweenThem(it, word)
+        TheKernIsTakenFromTheFontTable(it, word)
+}
+
+rule AWordEndsAtANonCharacter {
+    when: AWordIsSet(it, word)
+
+    requires:
+        TheLookaheadIsNotACharacter(it)
+
+    ensures:
+        -- "f i" keeps the interword glue: the space is not part of the word,
+        -- and no ligature is attempted across it.
+        TheWordEndsBeforeTheToken(it)
+        TheTokenIsPutBackForTheMainLoop(it)
+}
+
+rule AWordContinuesThroughAMacro {
+    when: AWordIsSet(it, word)
+
+    requires:
+        TheLookaheadIsAMacroThatExpandsToACharacter(it)
+
+    ensures:
+        -- The lookahead expands before it decides (tex.web:20207), so
+        -- \def\x{i} makes "f\x" the ligature fi.
+        TheExpandedCharacterJoinsTheWord(it)
+}
+
+rule TheBoundaryProgramStartsAWord {
+    when: AWordIsSet(it, word)
+
+    requires:
+        TheFontHasALeftBoundaryProgram(it)
+
+    ensures:
+        -- trip.tfm's boundary program rewrites a leading 1 to 5, and a
+        -- leading hyphen gets a kern before it.
+        TheBoundaryProgramRunsFirst(it)
+}
+
+rule ANoboundaryCancelsTheLeftBoundary {
+    when: NoboundarySeen(it)
+
+    requires:
+        ACharacterFollows(it)
+
+    ensures:
+        -- \noboundary suppresses the left boundary for the next character
+        -- only; inside the lookahead it also cancels the right boundary.
+        TheNextWordIgnoresTheLeftBoundary(it)
+}
+
+rule ALigatureProgramIsBounded {
+    when: AWordIsSet(it, word)
+
+    requires:
+        TheProgramNeverAdvances(it)
+
+    ensures:
+        -- A program that rewrites A to A and keeps looking would never end;
+        -- the step budget abandons the word instead of hanging.
+        TheWordIsAbandoned(it)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- P1. Where the loop sits.  TeX enters it from main_control's main_loop
+--     (tex.web:20111), not from a separate pass over the list, so a
+--     character in horizontal mode is the only way in.  Prelum's
+--     append_char calls it, which means a \char, a character constant and
+--     an ordinary character all take the same path.
+--
+-- P2. What the lookahead accepts.  A letter, an other character and a
+--     character constant continue the word as they are; anything else is
+--     expanded once, and then accepted if it became one of those or \char.
+--     A \noboundary in the lookahead ends the word and cancels the right
+--     boundary (tex.web:20238).  The token that ends the word is put back,
+--     so the main loop executes it.
+--
+-- P3. The boundary.  read_font_info takes the right boundary character from
+--     the next_char byte of the first instruction whose skip byte is 255,
+--     and the left boundary program's address from the last such
+--     instruction (tex.web:11178).  A word starts at the boundary program
+--     when the font has one; if no instruction matches, the first character
+--     is set normally, which is why a boundary program is invisible in most
+--     fonts.  The boundary character itself is never set.
+--
+-- P4. The budget.  TeX calls check_interrupt inside the loop and leaves the
+--     decision to the user.  Prelum has no terminal, so it stops after
+--     10 000 steps for one word and sets nothing further.  A correct
+--     program never comes close: the longest CM program has a handful of
+--     steps per character.
+--
+-- P5. The op byte.  It is 4a+2b+c: c says whether the next character
+--     survives, b whether the current one does, and a how many characters
+--     are passed over.  All three are implemented: the component list holds
+--     every character the ligature replaced, and a>0 emits the following
+--     characters untouched before the next test starts (tex.web:20291).
+--     The fonts in the reference tree use the pass-over bit only in
+--     programs that trip.tex does not reach, so this has no test against a
+--     reference font; the engine is exercised by the ligature tests for
+--     a=0 and the code is in prelum-font-tfm::word.
+--
+-- P6. The component list and hyphenation.  TeX reads the components when it
+--     hyphenates a word, so a break may fall inside a ligature; the pieces
+--     are then set again with the same program (tex.web:17622), which is why
+--     "office" broken as of-fice becomes o f - fi c e.  That pass lives in
+--     prelum-par and reads the program through `prelum-font-tfm::set_word`,
+--     the same engine this file uses; the rule is in spec/par.allium
+--     (AHyphenInsideALigatureResetsTheWord).

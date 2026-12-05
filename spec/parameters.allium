@@ -1,0 +1,321 @@
+-- allium: 3
+-- Prelum L1 — the internal parameters.
+--
+-- Reference: the int_par, dimen_par and glue_par regions of the eqtb
+-- (tex.web:5029, tex.web:5323, tex.web:4600), do_assignments (tex.web:23253),
+-- scan_something_internal (tex.web:8352), show_eqtb (tex.web:5440) and
+-- do_register_command (tex.web:23076).
+--
+-- Why it exists: a register is numbered, and the document picks the number;
+-- a parameter has a name and one slot.  \parskip is not \skip<n> and cannot
+-- be aliased by \skipdef, but it is read and written by the same scanners and
+-- the same save stack.  trip.tex sets eleven of them in one block (\lineskip
+-- through \belowdisplayshortskip) and reads several back with \showthe; the
+-- paragraph builder and the page builder are their consumers.
+--
+-- The three tables differ only in the scanner -- scan_int, scan_dimen and
+-- scan_glue -- so each gets one rule, and everything they share (the optional
+-- `=`, the save stack, \global, \the, \show, \advance, \multiply and
+-- \divide) is stated once.
+--
+-- Not modelled here, and specified in prose instead:
+--   * the token parameters (\everypar, \output, \errhelp), which hold token
+--     lists and need \the to print a list;
+--   * the mu unit and the mu level, which the last three glue parameters use;
+--     they are in spec/muglue.allium;
+--   * \endlinechar, which is an int_par in tex.web but is owned by the
+--     tokenizer here (spec/lexer.allium);
+--   * \badness, which is a last_item in tex.web and a writable slot here
+--     until the paragraph builder exists (spec/interp.allium, P3);
+--   * \inputlineno, \lastpenalty, \lastkern and \lastskip, which are
+--     last_item quantities, not parameters;
+--   * \prevdepth and \insertpenalties, which are set_aux or page_int
+--     quantities in tex.web but slots here.  A slot is what lets the box
+--     builder and the page builder read and write them through the eqtb;
+--     \prevdepth starts at ignore_depth.  An assignment to \prevdepth is
+--     not saved: TeX's `alter_aux` writes `cur_list.aux` and puts nothing on
+--     the save stack (tex.web:23227), so a group neither saves nor restores
+--     it, and only a change of level does.  \spacefactor is not a slot: it
+--     belongs to one horizontal list, so spec/spacefactor.allium owns it.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule AnIntegerParameterTakesAnInteger {
+    when: IntParameterAssigned(it, p, v)
+
+    requires:
+        true
+
+    ensures:
+        -- \tolerance=10000 stores 10000, and the `=` is optional:
+        -- \tolerance 10000 is the same assignment (do_assignments,
+        -- tex.web:23253).  The scanner is scan_int, so a negative value and a
+        -- hexadecimal constant are ordinary integers.
+        IntParameterValue(it, p) = v
+}
+
+rule ADimensionParameterTakesADimension {
+    when: DimenParameterAssigned(it, p, d)
+
+    requires:
+        true
+
+    ensures:
+        -- \boxmaxdepth 1000pt stores 1000pt, in scaled points, and
+        -- \splitmaxdepth -2pt stores a negative one.
+        DimenParameterValue(it, p) = d
+}
+
+rule ADimensionMayBeGivenInEmOrEx {
+    when: DimenParameterAssigned(it, p, d)
+
+    requires:
+        TheNumberIsFollowedByEmOrEx(it)
+
+    ensures:
+        -- `em` is the quad of the current font and `ex` its x-height,
+        -- found after the internal dimensions and before `mu`
+        -- (tex.web:8977).  For cmr10 that is 10pt and 4.30554pt, so
+        -- `2em` is 20pt.
+        DimenParameterValue(it, p) = TheFontDimensionTimesTheNumber(it)
+
+        -- A mu scan never takes `em` or `ex` (`if mu then goto not_found`),
+        -- because a mu is not a font dimension: `2em` in a \muskip is an
+        -- illegal unit.
+}
+
+rule AGlueParameterTakesThreeComponents {
+    when: GlueParameterAssigned(it, p, g)
+
+    requires:
+        true
+
+    ensures:
+        -- \parskip -0pt plus 42pt minus 8pt stores all three components,
+        -- and \showthe prints them the way print_spec does:
+        -- "0.0pt plus 42.0pt minus 8.0pt" -- the sign applies to zero, so
+        -- there is no negative zero.
+        GlueParameterValue(it, p) = g
+}
+
+rule AParameterAssignmentIsLocal {
+    when: GroupEnded(it)
+
+    requires:
+        AParameterWasAssignedInThisGroup(it, p)
+
+    ensures:
+        -- Parameters live in the eqtb, so the save stack restores them with
+        -- every other local assignment.
+        ParameterValue(it, p) = ParameterValueBeforeTheGroup(it, p)
+}
+
+rule AGlobalParameterSurvivesTheGroup {
+    when: GroupEnded(it)
+
+    requires:
+        AParameterWasAssignedGloballyInThisGroup(it, p)
+
+    ensures:
+        -- \global\parskip=1pt writes through the save stack, as a global
+        -- register assignment does (spec/registers.allium).
+        ParameterValue(it, p) = TheGlobalValue(it, p)
+}
+
+rule TheValueMayComeFromAnotherInternal {
+    when: ParameterAssigned(it, p, v)
+
+    requires:
+        TheValueWasAnInternalQuantity(it)
+
+    ensures:
+        -- The right-hand side is scanned by the same routine that reads the
+        -- parameter, so \parskip=\skip0 copies a glue specification,
+        -- \parindent=\dimen0 copies a dimension, and \tolerance=\count0
+        -- copies an integer.
+        ParameterValue(it, p) = TheValueOfTheInternal(it)
+}
+
+rule TheReadsAParameter {
+    when: ParameterReadByThe(it, p)
+
+    requires:
+        true
+
+    ensures:
+        -- \the is expandable, and the printed form depends on the table:
+        -- \the\tolerance inserts "10000", \the\parindent inserts "1.0pt"
+        -- and \the\parskip inserts "1.0pt plus 2.0pt" (the_toks,
+        -- tex.web:9179).
+        TheInsertedTextIsThePrintedValue(it)
+}
+
+rule AGlueParameterIsItsWidthBelowTheGlueLevel {
+    when: InternalQuantityScanned(it, level)
+
+    requires:
+        TheValueWasAGlueParameter(p)
+        level < glue_level
+
+    ensures:
+        -- @<Convert cur_val to a lower level@> (tex.web:8586) applies to
+        -- parameters and registers alike: \dimen0=\parskip is the width,
+        -- and \count0=\parskip is that width in scaled points.
+        TheValueIsTheWidthOf(it, p)
+}
+
+rule ShowPrintsTheParameterAndItsValue {
+    when: ParameterShown(it, p)
+
+    requires:
+        true
+
+    ensures:
+        -- show_eqtb prints the name, `=`, and the value in the table's own
+        -- form: "> \parskip=0.0pt." and "> \tolerance=10000."
+        TheTranscriptLineIsNameAndValue(it)
+}
+
+rule LetCopiesAParameterMeaning {
+    when: LetExecuted(it, cs, p)
+
+    requires:
+        TheSourceWasAParameter(p)
+
+    ensures:
+        -- A parameter is a meaning, not a table lookup: \let\x=\parskip
+        -- makes \x assign \parskip, and \ifx\x\parskip is true because
+        -- the two meanings are equal.
+        MeaningOf(it, cs) = parameter_meaning(p)
+}
+
+rule AdvanceAddsToAParameter {
+    when: ParameterAdvanced(it, p, v)
+
+    requires:
+        true
+
+    ensures:
+        -- do_register_command accepts a parameter where it accepts a
+        -- register.  The operand is scan_int for an integer parameter,
+        -- scan_dimen for a dimension parameter and scan_glue for a glue
+        -- parameter.
+        ParameterValue(it, p) = ParameterValueBefore(it, p) + v
+}
+
+rule MultiplyAndDivideScaleAParameter {
+    when: ParameterScaled(it, p, n)
+
+    requires:
+        true
+
+    ensures:
+        -- The operand is always scan_int, whatever the table, and the
+        -- result replaces the whole value -- three components for glue.
+        ParameterValue(it, p) = ParameterValueBefore(it, p) * n
+}
+
+rule ParametersStartAtTheirInitialValues {
+    when: ParameterRead(it, p)
+
+    requires:
+        NothingHasAssigned(it, p)
+
+    ensures:
+        -- iniTeX zeroes every parameter and then sets eight: \mag=1000,
+        -- \tolerance=10000, \hangafter=1, \maxdeadcycles=25,
+        -- \escapechar=92 and the date, which TeX fixes at noon on
+        -- 4 July 1776 (fix_date_and_time, tex.web:5252).  A glue parameter
+        -- starts as zero_glue and a dimension parameter as 0pt.
+        ParameterValue(it, p) = InitialValueOf(p)
+}
+
+rule AParameterIsNotARegisterName {
+    when: RegisterNumberScanned(it)
+
+    requires:
+        TheNextTokenWasAParameter(it, p)
+
+    ensures:
+        -- scan_register scans an integer, and a parameter is one: it is
+        -- *read*, not accepted as a register.  So \skipdef\x=\parskip
+        -- with \parskip=0pt makes \x mean \skip0, and \countdef\z=
+        -- \parindent with \parindent=0pt makes \z mean \count0.
+        TheRegisterIsTheValueOf(it, p)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- P0. Where the values come from.  iniTeX fills the tables and stops, so
+--     every parameter starts at zero except the eight integers the rule
+--     above names.  The values a document expects — \baselineskip 12pt,
+--     \parfillskip 0pt plus 1fil, \maxdepth 4pt — are plain.tex's, and
+--     they belong to a format.  Interpreter::plain installs them for callers
+--     that have no format yet; it is a stand-in, not part of the engine.
+--
+-- P1. The three tables.  TeX keeps one named slot per parameter, in three
+--     regions of the eqtb: int_par (tex.web:5029), dimen_par (tex.web:5323)
+--     and glue_par (tex.web:4600).  A parameter is therefore not a register:
+--     \skipdef cannot alias \parskip, and two names never share a slot.
+--     The tables here are complete for the three numeric kinds except for the
+--     three mu glue parameters, which wait for math.
+--
+--     Integers (54): pretolerance, tolerance, linepenalty, hyphenpenalty,
+--     exhyphenpenalty, clubpenalty, widowpenalty, displaywidowpenalty,
+--     brokenpenalty, binoppenalty, relpenalty, predisplaypenalty,
+--     postdisplaypenalty, interlinepenalty, doublehyphendemerits,
+--     finalhyphendemerits, adjdemerits, mag, delimiterfactor, looseness,
+--     time, day, month, year, showboxbreadth, showboxdepth, hbadness,
+--     vbadness, pausing, tracingonline, tracingmacros, tracingstats,
+--     tracingparagraphs, tracingpages, tracingoutput, tracinglostchars,
+--     tracingcommands, tracingrestores, uchyph, outputpenalty, maxdeadcycles,
+--     hangafter, floatingpenalty, globaldefs, fam, escapechar,
+--     defaulthyphenchar, defaultskewchar, newlinechar, language,
+--     lefthyphenmin, righthyphenmin, holdinginserts, errorcontextlines.
+--
+--     Dimensions (21): parindent, mathsurround, lineskiplimit, hsize, vsize,
+--     maxdepth, splitmaxdepth, boxmaxdepth, hfuzz, vfuzz, delimitershortfall,
+--     nulldelimiterspace, scriptspace, predisplaysize, displaywidth,
+--     displayindent, overfullrule, hangindent, hoffset, voffset,
+--     emergencystretch.
+--
+--     Glue (18): lineskip, baselineskip, parskip, abovedisplayskip,
+--     belowdisplayskip, abovedisplayshortskip, belowdisplayshortskip,
+--     leftskip, rightskip, topskip, splittopskip, tabskip, spaceskip,
+--     xspaceskip, parfillskip, thinmuskip, medmuskip, thickmuskip.  The last
+--     three hold muglue and are scanned, printed and advanced in mu
+--     (spec/muglue.allium); the table is otherwise the same.
+--
+-- P2. Initial values.  iniTeX sets every slot to zero and then overrides
+--     eight integers (tex.web:5235): mag=1000, tolerance=10000, hangafter=1,
+--     maxdeadcycles=25, escapechar=92, time=720, day=4, month=7, year=1776.
+--     Every dimension parameter starts at 0pt and every glue parameter at
+--     zero_glue, which prints as "0.0pt".  The date is a constant, not a
+--     reading of the host clock: the engine must produce the same bytes on
+--     every machine (RULEBOOK §2).
+--
+-- P3. \badness.  It is a last_item in tex.web, but this engine keeps it in
+--     the int_par array so that trip.tex line 20 can read it before any
+--     paragraph exists (spec/interp.allium, P3).  It is therefore writable
+--     here, which TeX does not allow; when the paragraph builder lands it
+--     becomes the read-only quantity TeX has.
+--
+-- P4. \endlinechar.  It is an int_par in tex.web (end_line_char_code), but
+--     the tokenizer owns it here (spec/lexer.allium), including its place on
+--     the save stack.  \the\endlinechar and \endlinechar=13 work through
+--     the tokenizer, not through this table.
+--
+-- P5. \show and \the of a glue parameter print in points.  The three mu
+--     glue parameters print in mu (spec/muglue.allium): the unit is not a
+--     property of the glue specification but of the printing call
+--     (print_spec, tex.web:2300), so \skip0=\thinmuskip prints the same
+--     numbers in pt.
+--
+-- P6. The value is copied, not shared.  TeX shares glue specifications by
+--     reference count; here a glue parameter is a plain value, and every
+--     assignment replaces it.  The difference is invisible through the
+--     language, as it is for glue registers (spec/glue.allium, G3).

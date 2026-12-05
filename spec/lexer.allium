@@ -1,0 +1,329 @@
+-- allium: 3
+-- Prelum L0 — the tokenizer.
+--
+-- Reference: tex.web get_next (tex.web:7237) and the catcode table
+-- (tex.web:4838).  This is a behaviour specification, not a translation: the
+-- rules below are the 48-way switch of `case state+cur_cmd of`, with the
+-- default case stated explicitly rather than left implicit.
+--
+-- Why it exists: `allium plan` derives one test obligation per rule (success,
+-- each requires failing, boundary values), which is the test matrix for the
+-- Rust tokenizer.  A rule here with no test in crates/prelum-input/tests is a
+-- gap.
+--
+-- Not modelled here, and specified in prose below instead:
+--   * caret reduction (`^^41` is A, `^^4` is t, `^^a` is !);
+--   * control-sequence name scanning;
+--   * the input stack (`\endlinechar`, `\input`).
+-- Each is a state machine over the line buffer rather than a case of the
+-- state+catcode switch, and each rewrites the buffer, which Allium has no way
+-- to express.  Their rules are the numbered list at the end of this file, and
+-- their tests are named `caret_*` and `cs_name_*`.
+
+------------------------------------------------------------
+-- Enumerations
+------------------------------------------------------------
+
+enum LexState {
+    new_line
+    mid_line
+    skip_blanks
+}
+
+enum Catcode {
+    escape
+    begin_group
+    end_group
+    math_shift
+    align_tab
+    end_line
+    parameter
+    superscript
+    subscript
+    ignored
+    space
+    letter
+    other
+    active
+    comment
+    invalid
+}
+
+enum TokenKind {
+    character
+    control_sequence
+}
+
+------------------------------------------------------------
+-- Value Types
+------------------------------------------------------------
+
+value Token {
+    kind: TokenKind
+    -- The character code for a character token; the interned control-sequence
+    -- id for a control sequence.  The two namespaces are disjoint: a name of one
+    -- character (`\a`, `\~`) is not the same control sequence as a hashed
+    -- name with the same bytes (`\csname a\endcsname`), and `\ifx` can tell.
+    code: Integer
+}
+
+------------------------------------------------------------
+-- Entities and Variants
+------------------------------------------------------------
+
+-- One level of the input stack.  A file is read a line at a time and the
+-- endline character is appended before scanning, so a line always ends with an
+-- end_line character and never with end-of-input.
+entity Line {
+    text: String
+    position: Integer
+    limit: Integer
+}
+
+entity Tokenizer {
+    line: Line
+    state: LexState
+    -- Category of the character just read, before the rules below see it.
+    cat: Catcode
+    align_state: Integer
+    -- begin_group tokens emitted minus end_group tokens emitted.
+    brace_depth: Integer
+    -- The control sequence `\par`, which is what a blank line produces.  It is
+    -- the *same* token as typing `\par`, not a separate kind: TeX emits the
+    -- current meaning of `par_loc` (tex.web:7334), so a document that redefines
+    -- `\par` changes what a blank line means.
+    par: Integer
+
+    invariant AlignStateTracksBraceDepth {
+        -- Until the alignment rules exist (M2), braces are the only thing that
+        -- moves align_state.  When \cr and \omit arrive this becomes a
+        -- per-entry offset rather than an equality.
+        align_state = brace_depth
+    }
+}
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule IgnoredCharacter {
+    when: ByteRead(t, code, cat)
+
+    requires:
+        cat = ignored
+
+    ensures:
+        -- No token, no state change: a NUL is invisible wherever it appears.
+        t.state = t.state
+        t.brace_depth = t.brace_depth
+}
+
+rule SpaceOutsideMidLine {
+    when: ByteRead(t, code, cat)
+
+    requires:
+        cat = space
+        t.state = new_line or t.state = skip_blanks
+
+    ensures:
+        -- Leading and repeated spaces are eaten without a token.
+        t.state = t.state
+}
+
+rule SpaceInMidLine {
+    when: ByteRead(t, code, cat)
+
+    requires:
+        cat = space
+        t.state = mid_line
+
+    ensures:
+        t.state = skip_blanks
+        -- The code is 32 whatever the spacer was, so a tab is a space
+        -- (tex.web:7347).
+        TokenProduced(token: Token{kind: character, code: 32})
+}
+
+rule EndLineInMidLine {
+    when: ByteRead(t, code, cat)
+
+    requires:
+        cat = end_line
+        t.state = mid_line
+
+    ensures:
+        -- A line ends as a space: "a\nb" is "a b", not "ab".
+        --
+        -- `state` is not changed here.  It becomes new_line one step later, when
+        -- the exhausted line is replaced (tex.web:7261), which is why the
+        -- indentation of the following line does not add a second space:
+        -- "a\n b" is "a b", not "a  b".
+        t.state = mid_line
+        TokenProduced(token: Token{kind: character, code: 32})
+}
+
+rule EndLineInSkipBlanks {
+    when: ByteRead(t, code, cat)
+
+    requires:
+        cat = end_line
+        t.state = skip_blanks
+
+    ensures:
+        -- "a \nb" is "a b": the end of a line after a space adds nothing.
+        t.state = new_line
+}
+
+rule BlankLineIsPar {
+    when: ByteRead(t, code, cat)
+
+    requires:
+        cat = end_line
+        t.state = new_line
+
+    ensures:
+        -- Nothing but spaces since the last line end: a paragraph break.
+        t.state = new_line
+        TokenProduced(token: Token{kind: control_sequence, code: t.par})
+}
+
+rule CommentRunsToEndOfLine {
+    when: ByteRead(t, code, cat)
+
+    requires:
+        cat = comment
+
+    ensures:
+        -- The rest of the line is discarded, *including* the end_line
+        -- character, so "a%c" and "a" are different: the former has no space
+        -- after the a.  state becomes new_line (tex.web:7332).
+        t.state = new_line
+}
+
+rule BeginGroupOpens {
+    when: ByteRead(t, code, cat)
+
+    requires:
+        cat = begin_group
+
+    ensures:
+        t.state = mid_line
+        t.brace_depth = t.brace_depth + 1
+        t.align_state = t.align_state + 1
+        TokenProduced(token: Token{kind: character, code: code})
+}
+
+rule EndGroupCloses {
+    when: ByteRead(t, code, cat)
+
+    requires:
+        cat = end_group
+
+    ensures:
+        t.state = mid_line
+        t.brace_depth = t.brace_depth - 1
+        t.align_state = t.align_state - 1
+        TokenProduced(token: Token{kind: character, code: code})
+}
+
+rule OrdinaryCharacterStartsMidLine {
+    when: ByteRead(t, code, cat)
+
+    requires:
+        cat = math_shift or cat = align_tab or cat = parameter
+        cat = subscript or cat = letter or cat = other
+        t.state = skip_blanks or t.state = new_line
+
+    ensures:
+        -- The `add_delims_to` set (tex.web:7335): anything that can start a
+        -- paragraph ends the leading-blanks state.
+        t.state = mid_line
+        TokenProduced(token: Token{kind: character, code: code})
+}
+
+rule ActiveCharacterIsDeferred {
+    when: ByteRead(t, code, cat)
+
+    requires:
+        cat = active
+
+    ensures:
+        -- TeX turns an active character into a control sequence here
+        -- (tex.web:7395), because it has eqtb.  L0 does not, so the character
+        -- is returned and L1 makes the conversion where both namespaces exist.
+        t.state = mid_line
+        TokenProduced(token: Token{kind: character, code: code})
+}
+
+rule SuperscriptIsOrdinary {
+    when: ByteRead(t, code, cat)
+
+    requires:
+        cat = superscript
+        -- Not followed by a second caret: that case is caret reduction, which
+        -- is a separate machine and is not modelled here.
+        not CaretFollows(t)
+
+    ensures:
+        t.state = mid_line
+        TokenProduced(token: Token{kind: character, code: code})
+}
+
+rule ControlSequenceStarts {
+    when: ByteRead(t, code, cat)
+
+    requires:
+        cat = escape
+
+    ensures:
+        -- The name is scanned by a separate rule (prose rule 2 below): a run of
+        -- letters, or exactly one non-letter character.
+        TokenProduced(token: Token{kind: control_sequence, code: code})
+        t.state = skip_blanks
+}
+
+rule InvalidCharacterIsRejected {
+    when: ByteRead(t, code, cat)
+
+    requires:
+        cat = invalid
+
+    ensures:
+        -- The character is dropped and an error is reported; scanning resumes
+        -- at the next character, not at the next line, and state is unchanged.
+        ErrorReported(message: "Text line contains an invalid character")
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- P1. Caret reduction (tex.web:7379, 7444).
+--     A caret whose catcode is superscript, followed by a second caret and a
+--     character c, is replaced by c+64 if c < 64 and by c-64 otherwise; if c is
+--     a hex digit and the following character is too, the pair is read as a
+--     hex code and the three characters become one.  The replacement is written
+--     into the line buffer, the rest of the line shifts left, and the new
+--     character is digested from the top — so `^^5e^41` is `A`, because `^^5e`
+--     is `^`.  A caret not followed by a caret is an ordinary character.
+--
+-- P2. Control-sequence names (tex.web:7416).
+--     The name starts at the character after the backslash.  If it is a letter,
+--     the name is the maximal run of letters and is hashed; otherwise the name
+--     is that single character and lives in the single-character namespace.
+--     A space after `\` is a name (`\ `); every other name leaves the
+--     tokenizer in mid_line.  Caret reduction applies inside and after the
+--     name, and the name is rescanned afterwards, so `\^^41x` is `\Ax` and
+--     `\ab^^21` is `\ab!`.  A backslash at the very end of a line names the
+--     endline character, which is how `\^^M` is written; only a backslash with
+--     no character after it at all gives the null control sequence.
+--
+-- P3. Input stack (tex.web:7251).
+--     A line is read without its terminator and `\endlinechar` (13) is
+--     appended, so the character before end-of-input is always an end_line
+--     character.  When a source is exhausted the level is popped and the next
+--     one down continues; the state machine does not see the boundary.  A
+--     token list that has been read to its end is popped before a new list is
+--     pushed on top of it, so a macro that expands to itself does not leave
+--     one dead level per expansion behind (TeX prepends to the current list
+--     instead, tex.web:3244).

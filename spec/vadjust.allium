@@ -1,0 +1,65 @@
+-- allium: 3
+-- Prelum L1 — \vadjust.
+--
+-- Reference: begin_insert_or_adjust (tex.web:21191), the adjusted hbox
+-- group (tex.web:21016, 20897) and the vadjust half of post_line_break
+-- (tex.web:17415).
+--
+-- \vadjust{...} is vertical material written in a line.  The group is set
+-- in internal vertical mode, and what it holds becomes an adjust node in
+-- the list it was written in.  hpack moves that node out when it packs a
+-- line, and the material is linked after the box -- not after the whole
+-- paragraph -- with no interline glue of its own.  It is not an insertion,
+-- so it never becomes \box<n> and never shrinks \pagegoal.
+--
+-- An \hbox written in vertical mode is an adjusted hbox group: an adjust
+-- node inside it is moved out the same way, after the box, when the hbox
+-- is appended to the vertical list.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule AVadjustJoinsTheListAfterItsLine {
+    when: AVadjustIsWrittenInAParagraph(it, material)
+
+    ensures:
+        -- The material is linked into the enclosing vertical list right
+        -- after the line it was written in, not after the paragraph
+        -- (tex.web:17415).
+        TheMaterialFollowsItsOwnLine(it)
+        ItsNodesAreNotWrappedInAnInsertion(it)
+}
+
+rule AVadjustMaterialTakesNoInterlineGlue {
+    when: AVadjustIsWrittenInAParagraph(it, material)
+
+    ensures:
+        -- post_line_break links the adjust list straight onto the vertical
+        -- list: the material never goes through append_to_vlist, so a box
+        -- in it takes no baselineskip of its own (tex.web:17416).
+        TheMaterialIsLinkedWithoutInterlineGlue(it)
+}
+
+rule AVadjustNeedsHorizontalMode {
+    when: AVadjustIsWrittenOutsideAParagraph(it)
+
+    ensures:
+        -- \vadjust is forbidden in vertical mode (tex.web:21189).  A
+        -- restricted horizontal list is still horizontal mode, so there
+        -- the node simply stays in the box (tex.web:21244).
+        TheMisplacedCommandIsReported(it)
+        NothingJoinsTheList(it)
+}
+
+rule AVadjustIsNotAnInsertion {
+    when: AVadjustIsWrittenInAParagraph(it, material)
+
+    ensures:
+        -- The page total grows by the material's height but \pagegoal is
+        -- untouched: the material is on the page, not held in \box<n>
+        -- (tex.web:19630).
+        ThePageTotalGrowsByTheMaterial(it)
+        ThePageGoalIsUnchanged(it)
+        NoInsertionPenaltyIsPaid(it)
+}

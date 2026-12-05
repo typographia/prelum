@@ -1,0 +1,138 @@
+-- allium: 3
+-- Prelum L3 — MathML: the semantic serialisation of a formula.
+--
+-- Reference: MathML 3's `menclose` (`notation` = box, updiagonalstrike,
+-- downdiagonalstrike, horizontalstrike, top, bottom) and MathML Core's
+-- token and layout elements.  This is the output MathJax's `tex2mml` and
+-- KaTeX's `mathml` produce, and it is a different question from
+-- `mlist_to_hlist`: that one asks what the formula looks like, this one
+-- what it means.
+--
+-- The difference is why this module exists.  `\boxed` has already become
+-- four rules by the time the box model is done, and `\cancel` a staircase
+-- of rules; the items still say "enclose", so the MathML writer reads the
+-- items rather than the boxes.
+--
+-- Not modelled: the style commands as `<mstyle>` (they still choose the
+-- `\mathchoice` branch), and the stretch and shrink of a mu glue (MathML
+-- has `width`, and `\hspace` would need a layout engine).
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule AFormulaBecomesAMathElement {
+    when: AFormulaIsWritten(it, items, display)
+
+    ensures:
+        -- The list is one `<mrow>` inside a `<math>` element, with
+        -- `display` on the element: `block` for `$$...$$`, `inline`
+        -- otherwise.
+        TheFormulaIsOneMathElement(it)
+}
+
+rule AnEncloseKeepsItsNotation {
+    when: AnEncloseIsWritten(it, atom)
+
+    ensures:
+        -- `\boxed` is `notation="box"`; `\cancel` updiagonalstrike,
+        -- `\bcancel` downdiagonalstrike, `\xcancel` both and `\sout`
+        -- horizontalstrike.  The notation is what the box model threw
+        -- away, so this is the only output that still has it.
+        TheNotationIsTheCommands(it)
+}
+
+rule AnEncloseWrapsItsBody {
+    when: AnEncloseIsWritten(it, atom)
+
+    ensures:
+        -- The body is one `<mrow>` inside the `menclose`, so a renderer
+        -- applies the notation to exactly the body and nothing else.
+        TheBodyIsOneRow(it)
+}
+
+rule AMathchoiceTakesTheBranchOfTheStyle {
+    when: AChoiceIsWritten(it, choice, style)
+
+    ensures:
+        -- MathML has no conditional element, so the branch is resolved
+        -- while writing, against the style in hand -- which is what
+        -- MathJax's MathChoice node does when it inherits attributes.  A
+        -- superscript is script style, so it picks the third branch.
+        TheBranchOfTheStyleIsWritten(it)
+}
+
+rule AMathGlueBecomesAnMspace {
+    when: AMathGlueIsWritten(it, glue)
+
+    ensures:
+        -- A mu is a eighteenth of an em, so `\quad` (18mu) is
+        -- `width="1em"`; `\kern` is absolute and is written in points.
+        TheGlueIsAnMspace(it)
+}
+
+rule ATextVariantBecomesAMathvariant {
+    when: ATextIsWritten(it, text, family)
+
+    ensures:
+        -- The family a `\text` variant names becomes `mathvariant`:
+        -- normal, bold, italic, sans-serif or monospace.
+        TheFamilyIsTheMathvariant(it)
+}
+
+rule ADisplayDelimiterIsStretchy {
+    when: ADelimiterIsWritten(it, delimiter)
+
+    requires:
+        TheDelimiterSizesItself(delimiter)
+
+    ensures:
+        -- A `\left`, `\right` or `\middle` delimiter is
+        -- `stretchy="true"`, because it is chosen for its body; a `\big` is
+        -- a fixed size and is not.
+        TheElementStretches(it)
+}
+
+rule ASubstackIsACenteredTable {
+    when: AStackIsWritten(it, lines)
+
+    ensures:
+        -- `\substack` is a `mtable` whose column is centered, which is
+        -- what the box model draws with reboxed lines.
+        TheTableIsCentered(it)
+}
+
+rule ABoxIsWrittenAsItsMaterial {
+    when: ABoxIsWritten(it, box)
+
+    ensures:
+        -- A box the caller built (`\\hbox` in a formula) has no math
+        -- structure of its own, so its contents are written as they stand:
+        -- a horizontal list is one row, a vertical list one row per box,
+        -- and a glyph is the character it sets.
+        TheBoxIsItsMaterial(it)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- P1. The character.  A font code is not a Unicode scalar: `\alpha` is
+--     family 1, code 0x0B, which would print a vertical tab.  The command
+--     table bridges the two -- the packed family and code names a command,
+--     and the command names a character.
+--
+-- P2. The element.  An ordinary alphabetic character is `<mi>`, a digit
+--     `<mn>`, and everything else `<mo>`; an operator is `<mo>` whatever
+--     it looks like.
+--
+-- P3. The structure.  Fractions are `<mfrac>` (with
+--     `linethickness="0"` for `\atop`), radicals `<msqrt>` or `<mroot>`,
+--     scripts `<msub>`/`<msup>`/`<msubsup>`, and a displayed operator with
+--     limits `<munder>`/`<mover>`/`<munderover>`.
+
+--
+-- P4. The box.  A box the caller built carries no math structure: its
+--     horizontal list is written as one row, a vertical list as one row per
+--     box, a glyph as its character, a rule as an `mspace` with the three
+--     dimensions, and a kern or glue as an `mspace` with its width.

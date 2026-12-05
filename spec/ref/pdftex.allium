@@ -1,0 +1,72 @@
+-- allium: 3
+-- Reference model: pdftex.web — the personality the DVI gate compares against.
+--
+-- `tex-web.allium` models what the engine does with a box list.  This file
+-- models the wrapper we actually run: which file a run writes, where the page
+-- number comes from, what a failure looks like, and where the transcript goes.
+-- Those are the facts `prelum dvi-diff` and the probes assume, and every rule
+-- here is checked by running the real `pdftex` (`tools/prelum-refgate`).
+--
+-- Source of record: `refs/engines/texlive-source/texk/web2c/pdftexdir/
+-- pdftex.web`, plus `tex.ch`, which is where the DVI buffer size stops being a
+-- constant.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule PdfOutputZeroWritesDvi {
+    when: ARunStarts(r)
+
+    requires:
+        TheDocumentSetsPdfOutputToZero(r)
+
+    ensures:
+        -- `\pdfoutput=0` selects the DVI writer, and the run writes a `.dvi`
+        -- and no `.pdf`.  The plain format that pdftex preloads sets
+        -- `\pdfoutput=1`, so a gate document has to say 0 itself; the setting
+        -- is read when the page is shipped, not when the line is read.
+        TheRunWritesDvi(r)
+        TheRunWritesNoPdf(r)
+}
+
+rule TheFormatSuppliesThePageNumber {
+    when: APageIsShipped(r, page)
+
+    requires:
+        TheDocumentKeepsTheFormatsOutputRoutine(r)
+
+    ensures:
+        -- Plain's `\output` ships the box and advances `\count0`, so the bop
+        -- of the first page carries 1.  A document that assigns `\output`
+        -- itself keeps whatever `\count0` was, which is why the gate
+        -- documents write `\output={\shipout\box255}` and both sides then
+        -- agree on 0.
+        TheBopOfTheFirstPageCarries(r, 1)
+}
+
+rule AFailedRunWritesNoDvi {
+    when: ARunStarts(r)
+
+    requires:
+        TheDocumentRaisesAnError(r)
+
+    ensures:
+        -- `-halt-on-error` stops at the first error, and a stopped run leaves
+        -- no DVI: a gate that read a half-written file would compare garbage
+        -- and call it a difference in the port.
+        TheRunFails(r)
+        TheRunWritesNoDvi(r)
+}
+
+rule TheTranscriptGoesToTheLog {
+    when: ARunEnds(r)
+
+    ensures:
+        -- The terminal transcript and the `.log` file are the same text
+        -- (tex.web:1290: the log receives what the terminal does while
+        -- `log_opened`), so a probe can read the log instead of the terminal
+        -- and see the same diagnostics.
+        TheLogRepeatsTheTranscript(r)
+        AnErrorIsMarkedWithABang(r)
+}

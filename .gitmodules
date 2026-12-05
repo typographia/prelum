@@ -61,3 +61,11 @@
 [submodule "tools/prelum-refgate"]
 	path = tools/prelum-refgate
 	url = https://github.com/typographia/prelum-refgate.git
+[submodule "crates/prelum-font"]
+	path = crates/prelum-font
+	url = https://github.com/typographia/prelum-font.git
+	branch = main
+[submodule "crates/prelum-shape"]
+	path = crates/prelum-shape
+	url = https://github.com/typographia/prelum-shape.git
+	branch = main

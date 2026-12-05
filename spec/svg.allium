@@ -1,0 +1,146 @@
+-- allium: 3
+-- Prelum L3 — the SVG writer: a scene in, SVG bytes out.
+--
+-- Reference: `docs/07-spec.md` 8.2.  The writer is a dumb serialiser: no
+-- layout, no measurement, no font access.  Everything it needs was resolved
+-- when the scene was built, and everything it decides is a formatting choice.
+--
+-- The two decisions worth writing down are the number format and the text
+-- mode.  The number format is `print_scaled`, so a coordinate in the SVG is
+-- the number `\showthe` prints for the same dimension; the text mode writes
+-- `<text>` with the string, the baseline and the font, which is selectable
+-- and accessible, and needs the font's characters.
+--
+-- Not modelled here: colour.  The two text modes are rules below, because
+-- which one a page uses decides what the page contains, not how it looks.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule TheWriterDoesNotMeasure {
+    when: ASceneIsWritten(it, scene)
+
+    ensures:
+        -- Writing is a function of the scene alone: no font is opened, no box
+        -- is packed, and the same scene writes the same bytes.
+        TheSameSceneWritesTheSameBytes(it, scene)
+}
+
+rule ARuleIsAFilledRect {
+    when: ARectOpIsWritten(it, rect)
+
+    ensures:
+        -- The element is the one the shape kind asks for, with the geometry
+        -- the walk resolved.
+        TheRectIsAnSvgRect(it, rect)
+        TheRectIsFilledBlack(it, rect)
+}
+
+rule ATextRunIsOneTextElement {
+    when: ATextOpIsWritten(it, text)
+
+    ensures:
+        -- One run, one element: the string is the run's glyphs in order, and
+        -- the element carries the baseline and the font the run was set in.
+        TheRunIsOneSvgTextElement(it, text)
+        TheElementCarriesTheBaselineAndTheFont(it, text)
+}
+
+rule TheNumbersAreScaledPoints {
+    when: ANumberIsWritten(it, value)
+
+    ensures:
+        -- Every coordinate, size and page dimension goes through
+        -- print_scaled, so the output and the transcript never disagree.
+        TheNumberIsPrintScaled(it, value)
+}
+
+rule APageBreakEndsAPage {
+    when: APageBreakIsWritten(it, page)
+
+    ensures:
+        -- A page is one `<svg>` element, and the break that ends it gives its
+        -- size; a scene that ends without a break is an error, not a page of
+        -- unknown size.
+        TheBreakClosesTheSvgElement(it, page)
+        AnUnterminatedSceneIsAnError(it)
+}
+
+rule AGlyphNeedsACharacter {
+    when: AGlyphWithoutACharacterIsWritten(it, glyph)
+
+    ensures:
+        -- Text mode writes characters, and a page with no font program can
+        -- only read a code as ASCII: a ligature has no ASCII reading, so it is
+        -- an error rather than some other character.  With the program the
+        -- glyph's name supplies the character, and `fi` is U+FB01.
+        TheWriterFails(it, glyph)
+}
+
+
+rule AnOutlineIsAPathInDefs {
+    when: ASceneIsWrittenAsOutlines(it, scene)
+
+    ensures:
+        -- Each glyph becomes one `<path>` in `<defs>`, and the page places it
+        -- with `<use>` at the position the layout resolved.
+        TheGlyphIsAPathInDefs(it, scene)
+        -- Font units grow upwards and SVG grows downwards, so the path is
+        -- written with its vertical coordinates negated.
+        ThePathIsFlipped(it, scene)
+}
+
+rule AGlyphIsDefinedOnce {
+    when: ASceneIsWrittenAsOutlines(it, scene)
+
+    ensures:
+        -- A page that uses the same glyph twice defines it once and uses it
+        -- twice, which is what makes an outlined page smaller than the sum of
+        -- its glyphs.
+        EachGlyphHasOnePath(it, scene)
+}
+
+rule ATextPageEmbedsItsFont {
+    when: ASceneIsWrittenWithFonts(it, scene)
+
+    ensures:
+        -- The page carries a `@font-face` for every font it sets, as a WOFF2
+        -- subset in a data URI, so the text renders in the font it was set in
+        -- wherever the page is opened.
+        TheFontIsADataUri(it, scene)
+}
+
+rule ARestrictedFontIsDrawn {
+    when: ASceneIsWrittenWithFonts(it, scene)
+
+    ensures:
+        -- A font whose `OS/2.fsType` forbids embedding is not embedded: its
+        -- runs become paths and the caller is told once.
+        TheRunsBecomePaths(it, scene)
+}
+
+rule AGlyphNeedsAnOutline {
+    when: AGlyphWithoutAnOutlineIsWritten(it, glyph)
+
+    ensures:
+        -- Outlines mode has no fallback: a glyph with no shape is an error,
+        -- never a blank space.
+        TheWriterFails(it, glyph)
+}
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- P1. The document.  One XML declaration, then one `<svg>` element per page.
+--     Each page's `width` and `height` are its size in points and its
+--     `viewBox` is the same rectangle in user units, so one user unit is one
+--     point and no transform is needed.
+--
+-- P2. The encoding.  Text mode writes the characters of TeX's text encoding:
+--     0x20..=0x7A is ASCII, 0x7B..=0x7F are the OT1 dashes and quotes and
+--     0x0B..=0x0F are the ligatures, so those have no character.  A font with
+--     another coding scheme needs a real table.
+--
+-- P3. Escaping.  Text content escapes `&`, `<` and `>`, attribute values also
+--     escape `"`.  Nothing else is escaped, because nothing else can appear.

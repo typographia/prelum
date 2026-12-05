@@ -1,0 +1,153 @@
+-- allium: 3
+-- Prelum L1 — the math font tables.
+--
+-- Reference: math_font_base (tex.web:4745), scan_four_bit_int (tex.web:8643),
+-- scan_font_ident (tex.web:11231) and def_family (tex.web:23069).
+--
+-- A math font is an eqtb entry, not a register: three tables of sixteen
+-- families, each holding the font identifier that was loaded into it.  The
+-- formula builder will index them as fam_fnt(text_size+family) and its two
+-- siblings; until it exists the tables are read by \the and by the font
+-- scanners, and that is what this spec pins down.
+--
+-- Not modelled here, and specified in prose instead:
+--   * the current font (\font used as a value), which is a separate slot;
+--   * the formula builder's use of the three tables.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule EveryMathFontStartsAsTheNullFont {
+    when: InterpreterCreated(it)
+
+    requires:
+        true
+
+    ensures:
+        -- tex.web:4833 copies the null-font entry into all 48 slots.
+        MathFont(it, Text, 0) = 0
+        MathFont(it, ScriptScript, 15) = 0
+}
+
+rule MathFontAssignsAFontToAFamily {
+    when: MathFontAssigned(it, size, family, font)
+
+    requires:
+        TheOperandIsAFont(it)
+
+    ensures:
+        -- def_family (tex.web:23069) stores (set_font, font) in the slot.
+        MathFont(it, size, family) = font
+}
+
+rule TheSizesAreSeparateTables {
+    when: MathFontAssigned(it, Text, family, font)
+
+    requires:
+        TheOperandIsAFont(it)
+
+    ensures:
+        -- text_size, script_size and script_script_size are three tables;
+        -- \textfont2 does not disturb \scriptfont2.
+        MathFont(it, Script, family) = MathFontBefore(it, Script, family)
+}
+
+rule TheFamilyIsAFourBitNumber {
+    when: MathFontAssigned(it, size, family, font)
+
+    requires:
+        TheFamilyIsOutOfRange(it, family)
+
+    ensures:
+        -- scan_four_bit_int reports "Bad number" and uses zero, so the
+        -- assignment still happens, in family 0.
+        Reported(it, "Bad number")
+        MathFont(it, size, 0) = font
+}
+
+rule AMathFontMustBeAFontIdentifier {
+    when: MathFontAssigned(it, size, family, font)
+
+    requires:
+        TheOperandIsNotAFont(it)
+
+    ensures:
+        -- scan_font_ident reports, puts the token back and returns the null
+        -- font; def_family still assigns it, so the slot does not keep its
+        -- old value.
+        Reported(it, "Missing font identifier")
+        MathFont(it, size, family) = 0
+}
+
+rule AGroupRestoresAMathFont {
+    when: GroupEnded(it)
+
+    requires:
+        AMathFontWasAssignedInThisGroup(it, size, family)
+
+    ensures:
+        -- The slot is an ordinary eqtb entry, so the save stack restores it.
+        MathFont(it, size, family) = MathFontBefore(it, size, family)
+}
+
+rule MathFontReadsBackAsItsIdentifier {
+    when: MathFontRead(it, size, family)
+
+    requires:
+        TheSlotHoldsALoadedFont(it, size, family)
+
+    ensures:
+        -- \the\textfont2 inserts the identifier that \font defined, not
+        -- the file name and not the alias used in the assignment.
+        TheIdentifierOfTheFontIsInserted(it)
+}
+
+rule AnEmptyMathFontReadsBackAsNullfont {
+    when: MathFontRead(it, size, family)
+
+    requires:
+        TheSlotHoldsTheNullFont(it, size, family)
+
+    ensures:
+        -- The initial value is the null font's own identifier.
+        TheInsertedNameIs(it, "nullfont")
+}
+
+rule AFontDimenCanNameAMathFont {
+    when: FontDimenAssigned(it, f, n, v)
+
+    requires:
+        TheOperandIsAMathFont(it, size, family)
+
+    ensures:
+        -- scan_font_ident accepts def_family, so \fontdimen2\textfont2 is
+        -- the second parameter of the font in that slot.
+        MathFont(it, size, family) = f
+        FontParameter(it, f, n) = v
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- M1. What a slot holds.  TeX stores the same pair a font identifier's
+--     meaning has: (set_font, font number).  Storing the number rather than
+--     the name matters after \let: \let\b=\a \textfont2=\b is the font
+--     \a named, and redefining \b afterwards does not change the slot.
+--
+-- M2. Reading a slot.  \the\textfont2 inserts the identifier recorded when
+--     the font was loaded (font_id_text in tex.web:5507), so the result can be
+--     used where a font identifier is expected and printed by \showthe.  An
+--     unset slot holds the null font, whose identifier is \nullfont.
+--
+-- M3. The family operand.  The family is scanned with scan_four_bit_int: an
+--     integer in 0..=15, reported as "Bad number" and replaced by zero
+--     otherwise.  The equals sign is optional.  The font operand is scanned
+--     with scan_font_ident, which accepts a font identifier, another math
+--     font, and \font (the current font, not modelled yet).
+--
+-- M4. Which scanners accept a math font.  Because scan_font_ident handles
+--     def_family, \fontdimen, \hyphenchar and \skewchar may name a slot:
+--     \fontdimen22\textfont2 7pt writes the font in family 2.  The slot
+--     itself is not changed by those primitives.

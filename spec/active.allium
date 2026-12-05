@@ -1,0 +1,104 @@
+-- allium: 3
+-- Prelum L1 — active characters.
+--
+-- Reference: @<Process an active-character control sequence@> (tex.web:7299)
+-- and the conversion in get_next (tex.web:7395), which L0 leaves to L1 because
+-- it has no eqtb.
+--
+-- Why it exists: an active character is a character with a meaning.  trip.tex
+-- makes $ active and defines it (line 4), and plain.tex defines ~ as an
+-- active character, so a token that is only ever printed is not enough: the
+-- meaning has to run when the character is read.
+--
+-- Not modelled here, and specified in prose instead:
+--   * the conversion inside get_token, which is deliberately not made (A1).
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule ActiveCharacterExecutesItsMeaning {
+    when: ActiveCharacterRead(it, ch)
+
+    requires:
+        TheActiveCharacterHasAMeaning(it, ch)
+
+    ensures:
+        -- \def~{x} then ~ inserts x: the character is converted to the
+        -- control sequence that names it, and its meaning is executed.
+        ItsMeaningIsExecuted(it, ch)
+}
+
+rule ActiveCharacterIsExpandedWhenItIsRead {
+    when: ActiveCharacterRead(it, ch)
+
+    requires:
+        TheActiveCharacterIsAMacro(it, ch)
+
+    ensures:
+        -- The conversion happens in the expansion loop, so \edef sees the
+        -- replacement and \def stores the character, which is looked up
+        -- again when the body runs.
+        ItsReplacementIsReadInItsPlace(it, ch)
+}
+
+rule LetCopiesTheMeaningOfAnActiveCharacter {
+    when: LetAssigned(it, target, source)
+
+    requires:
+        TheSourceIsAnActiveCharacter(it, source)
+
+    ensures:
+        -- \def~{x} then \let\a=~ makes \a run x, and an active character
+        -- with no meaning leaves \a undefined.  get_token turns the
+        -- character into the control sequence that names it before \let
+        -- sees it (tex.web:7299), so what is copied is the meaning the
+        -- character has now (tex.web:22839).  A character of any other
+        -- catcode is copied as a character token instead, which is what
+        -- makes \let\a={ open a group.
+        TheTargetCopiesTheMeaningOfTheCharacter(it, target, source)
+}
+
+rule AnActiveCharacterHasItsOwnNamespace {
+    when: ActiveCharacterDefined(it, ch)
+
+    ensures:
+        -- An active character is active_base+ch and the control symbol of the
+        -- same name is single_base+ch (tex.web:7430, 7436), so \def~{x}
+        -- leaves \~ alone even though both are named by one character.
+        TheControlSymbolOfTheSameNameIsUnchanged(it, ch)
+}
+
+rule GetTokenKeepsAnActiveCharacter {
+    when: GetTokenRead(it, ch)
+
+    requires:
+        TheCharacterIsActive(it, ch)
+
+    ensures:
+        -- \string~ inserts ~, not the two characters \~, and \uppercase
+        -- changes the character rather than the name, so the primitive sees
+        -- a character token.
+        TheTokenIsTheCharacter(it, ch)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- A1. Where the conversion is made.  TeX converts an active character inside
+--     get_next, so even get_token returns a control sequence.  This engine
+--     keeps the character in get_token and converts in the expansion loop:
+--     \string, \uppercase and the definition scanner all want the character,
+--     and they read with get_token.  The expansion loop is also where the
+--     meaning is executed, so the two paths agree on what an active
+--     character does.
+--
+-- A3. No meaning.  An active character whose control sequence is undefined
+--     is "Undefined control sequence", exactly as an undefined name is: it is
+--     reported and skipped (tex.web:22915); there is no silent fallback to
+--     printing the character.
+--
+-- A4. Read unexpanded.  A reader that wants the character itself, such as
+--     \string or the scanner of \uppercase, still gets Char(c, Active); the
+--     conversion is made only on the path that executes the token.

@@ -1,0 +1,316 @@
+-- allium: 3
+-- Prelum M1 — the paragraph: collecting a horizontal list and breaking it into
+-- lines.
+--
+-- Reference: line_break (tex.web:16054), try_break (tex.web:16364),
+-- post_line_break (tex.web:17260), hyphenate (tex.web:17558) and
+-- append_to_vlist (tex.web:12651).
+--
+-- The breaker sees the paragraph as one horizontal list that ends with
+-- \parfillskip, preceded by an infinite penalty.  A legal break is a glue, a
+-- penalty below infinity, a kern followed by glue, or a discretionary.  The
+-- chosen breaks minimise the sum of the lines' demerits.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule AVerticalCharacterStartsAParagraph {
+    when: CharacterSeen(it, ch)
+
+    requires:
+        TheModeIsVertical(it)
+
+    ensures:
+        -- main_control's character case: back_input, then \indent, then
+        -- horizontal mode (tex.web:20390).
+        TheModeIsHorizontal(it)
+        TheParagraphStartsWithTheIndent(it)
+}
+
+rule AParagraphStartsWithItsEverypar {
+    when: AParagraphStarts(it)
+
+    requires:
+        TheEveryparIsNotEmpty(it)
+
+    ensures:
+        -- new_graf pushes the tokens of \everypar onto the input once the
+        -- paragraph is under way, after the indent box (tex.web:21131).
+        TheEveryparTokensAreExpanded(it)
+
+        -- The character that started the paragraph is read again after
+        -- them, so an \everypar that says \par ends the paragraph before
+        -- the character joins it (tex.web:21104).
+        TheStartingCharacterFollowsTheEverypar(it)
+}
+
+rule AVruleIsReadAgainAfterEverypar {
+    when: RuleCommandSeen(it, horizontal)
+
+    requires:
+        TheModeIsVertical(it)
+        TheEveryparIsNotEmpty(it)
+
+    ensures:
+        -- vmode+vrule (tex.web:21104) puts the \vrule token back and calls
+        -- new_graf.  It is read again once \everypar's tokens have run, so
+        -- scan_rule_spec sees `width`/`height`/`depth` instead of those
+        -- tokens and the rule gets the dimensions it was given, not the
+        -- running defaults (tex.web:9115).
+        TheModeIsHorizontal(it)
+        TheRuleHasItsScannedDimensions(it)
+}
+
+rule AParagraphEndsAtPar {
+    when: ParSeen(it)
+
+    requires:
+        TheModeIsHorizontal(it)
+
+    ensures:
+        -- end_graf calls line_break and returns to vertical mode
+        -- (tex.web:12210).
+        TheLinesAreAppendedToTheVerticalList(it)
+        TheModeIsVertical(it)
+}
+
+rule TheLastParagraphsLineCountIsPrevgraf {
+    when: AParagraphEndsOnAList(it)
+
+    ensures:
+        -- line_break pops the paragraph before post_line_break sets
+        -- \prevgraf, so the count belongs to the list the lines went to:
+        -- the page reports the number of lines the last paragraph made
+        -- (tex.web:16088, 17283).
+        TheEnclosingListCountsTheLines(it)
+        -- \showlists prints it after \prevdepth when it is not zero
+        -- (tex.web:4428).
+        TheListingShowsItAfterPrevdepth(it)
+}
+
+rule ABreakIsLegalAtGluePenaltyOrKern {
+    when: BreakpointConsidered(it, p)
+
+    requires:
+        TheBreakIsAllowedThere(it, p)
+
+    ensures:
+        -- A glue, a penalty below infinity, a kern followed by glue, or a
+        -- discretionary (tex.web:16120).
+        TheBreakIsFeasible(it, p)
+}
+
+rule ABreakNodeStaysInTheLine {
+    when: LineBuiltFromBreak(it, node)
+
+    requires:
+        TheBreakIsAtAPenalty(it, node)
+
+    ensures:
+        -- A break taken at a penalty keeps the penalty node, which sits
+        -- just before the \rightskip glue in the packed line; a glue break
+        -- drops the glue and a discretionary replaces itself with its
+        -- pre-break text (tex.web:17330).
+        TheLineEndsWithThePenaltyThenTheRightskip(it, node)
+}
+
+rule ALineCarriesLeftskipAndRightskip {
+    when: LineBuilt(it, line)
+
+    ensures:
+        -- \leftskip opens every line and \rightskip closes it; the first
+        -- line is no exception, and \parindent is the only thing that only
+        -- the first line gets (tex.web:17380, 17408).  The breaker adds both
+        -- to every line's width as background glue (tex.web:16310), so a
+        -- paragraph inside a list breaks where TeX breaks it.
+        TheLineStartsWithLeftskip(it, line)
+        TheLineEndsWithRightskip(it, line)
+}
+
+rule OnlyALineAfterABreakIsPruned {
+    when: LineBuilt(it, line)
+
+    requires:
+        TheLineIsTheParagraphsFirst(it, line)
+
+    ensures:
+        -- TeX prunes glue, kerns and penalties at the beginning of the
+        -- *next* line, not at the start of the paragraph (tex.web:17296),
+        -- so a paragraph whose first node is glue keeps it.  The kernel's
+        -- \@dottedtocline depends on it: \leavevmode starts the paragraph,
+        -- \everypar removes the empty indent box, and the line then begins
+        -- with \hskip -\leftskip.
+        TheFirstNodeStaysInTheLine(it, line)
+}
+
+rule TheLinesHaveTheFewestDemerits {
+    when: ParagraphBroken(it)
+
+    requires:
+        MoreThanOneBreakSequenceIsFeasible(it)
+
+    ensures:
+        -- The chosen breaks are the shortest path through the feasible
+        -- breaks, with (line_penalty+badness)^2 + penalty^2 and the
+        -- adjacent, double-hyphen and final-hyphen demerits.
+        TheChosenBreaksHaveTheLeastDemerits(it)
+}
+
+rule ABreakAtADiscretionaryCarriesItsPenalty {
+    when: ADiscretionaryIsABreakpoint(it, d)
+
+    ensures:
+        -- `try_break(ex_hyphen_penalty,hyphenated)` when the discretionary
+        -- has no pre-break text and `try_break(hyphen_penalty,hyphenated)`
+        -- otherwise (tex.web:17130).  Either way the break is a penalty
+        -- break, so its penalty enters the demerits squared.
+        TheBreaksDemeritsIncludeItsPenalty(it)
+}
+
+rule AFitnessClassChangeCostsDemerits {
+    when: LineEnded(it, previous, current)
+
+    requires:
+        TheFitnessClassChanges(it, previous, current)
+
+    ensures:
+        -- \adjdemerits is added when two adjacent lines differ by more than
+        -- one fitness class (tex.web:16430).
+        TheDemeritsIncludeAdjDemerits(it)
+}
+
+rule AParagraphsGlueHasFiniteShrink {
+    when: ParagraphGlueHasInfiniteShrink(it, glue)
+
+    ensures:
+        -- `check_shrinkage` (tex.web:16281): infinite shrink in a paragraph
+        -- would let a line of any length fit, so TeX makes it finite before
+        -- the lines are chosen and reports once per paragraph -- not once
+        -- per offensive glue.
+        TheShrinkIsFinite(it, glue)
+        TheParagraphIsReportedOnce(it)
+}
+
+rule AnOverfullLineIsReported {
+    when: ParagraphBroken(it)
+
+    requires:
+        ALineIsOverfull(it)
+
+    ensures:
+        -- "Overfull \hbox" for a line whose shrink is exhausted, and
+        -- "Underfull \hbox" for one whose badness is 10000.
+        TheLineIsReported(it)
+}
+
+rule HyphenationInsertsADiscretionary {
+    when: WordHyphenated(it, word)
+
+    requires:
+        TheWordHasHyphenValues(it)
+
+    ensures:
+        -- hyphenate builds a discretionary node at each marked position,
+        -- with the hyphen character in its pre-break list (tex.web:17558).
+        ADiscretionaryIsInserted(it)
+}
+
+rule AHyphenInsideALigatureResetsTheWord {
+    when: AWordIsHyphenated(it, word)
+
+    requires:
+        AHyphenPointFallsInsideALigature(it, word)
+
+    ensures:
+        -- TeX deletes the word's nodes and sets the pieces again around the
+        -- hyphen (tex.web:17622), because a ligature that is broken is not
+        -- the same glyphs on either side: "office" with of-fice is o f - fi c
+        -- e, not o - f f i c e.
+        ThePiecesAreSetWithTheLigatureProgram(it, word)
+        TheHyphenIsADiscretionary(it, word)
+}
+
+rule HyphenationFollowsAGlue {
+    when: WordHyphenated(it, word)
+
+    requires:
+        TheParagraphIsBrokenWithHyphenation(it)
+
+    ensures:
+        -- The breaker hyphenates the word that follows a glue, when it
+        -- reaches that glue (`@<Try to hyphenate the following word@>`,
+        -- tex.web:17075).  Words with no glue before them are set whole;
+        -- the paragraph's first word is one, since the indent box is not a
+        -- glue.
+        TheWordFollowsAGlue(it, word)
+}
+
+rule AFormulaIsNotBrokenOrHyphenated {
+    when: ParagraphBroken(it)
+
+    requires:
+        TheParagraphHasAnInlineFormula(it)
+
+    ensures:
+        -- `auto_breaking` is false between `\mathon` and `\mathoff`
+        -- (tex.web:17084), so no glue inside a formula is a legal
+        -- breakpoint (tex.web:17113) and no word in it is hyphenated
+        -- (tex.web:17130).
+        NoGlueInTheFormulaIsABreakpoint(it)
+        NoWordInTheFormulaIsHyphenated(it)
+}
+
+rule TheLastLineTakesTheParfillskip {
+    when: ParagraphBroken(it)
+
+    requires:
+        TheParagraphEndsWithGlue(it)
+
+    ensures:
+        -- \parfillskip closes the last line, so it can be short
+        -- (tex.web:16090).
+        TheLastLineIsFilledWithParfillskip(it)
+}
+
+rule InterlineGlueKeepsTheBaselinesApart {
+    when: LineAppended(it, box)
+
+    requires:
+        ThePreviousLineHasADepth(it)
+
+    ensures:
+        -- append_to_vlist inserts \baselineskip or \lineskip depending on
+        -- \lineskiplimit, and updates \prevdepth (tex.web:12651).
+        TheBaselineDistanceIsRespected(it)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- P1. What is not here.  \parshape, \hangindent and \hangafter change the
+--     line widths per line; \looseness asks for more or fewer lines;
+--     \vadjust and \mark insert material; displayed formulas break the
+--     paragraph in two.  None of these exists yet, and none is needed for a
+--     plain paragraph: the width is \hsize for every line.
+--
+-- P2. The demerits.  A line's demerits are (line_penalty + badness)^2, plus
+--     the penalty's square when the break is a penalty, plus \adjdemerits
+--     when the fitness class changes by more than one, plus
+--     \doublehyphendemerits when the previous line was hyphenated, plus
+--     \finalhyphendemerits when the last line is.  A forced break
+--     (penalty -10000) has no demerits of its own.
+--
+--     A break at a discretionary is a penalty break like any other: it
+--     carries \exhyphenpenalty when the discretionary has no pre-break text
+--     and \hyphenpenalty otherwise (tex.web:17130), and those enter the
+--     demerits squared.  The forced break at the end of the paragraph is
+--     `hyphenated' (tex.web:17198), so a hyphen at the end of the last line
+--     pays \finalhyphendemerits, not \doublehyphendemerits; the node that
+--     stands for the start of the paragraph is not (tex.web:17032), so a
+--     hyphen at the end of the first line pays neither.
+--
+-- P3. The passes.  TeX first tries \pretolerance with no hyphenation, then
+--     \tolerance with hyphenation, then \emergencystretch with the tolerance
+--     raised; a paragraph that still fails is set with overfull lines.

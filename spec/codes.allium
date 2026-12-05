@@ -1,0 +1,175 @@
+-- allium: 3
+-- Prelum L1 — the character code tables, and the radix constants that feed
+-- them.
+--
+-- Reference: def_code (tex.web:23044), the five tables' initial values
+-- (tex.web:4838, 5237), scan_something_internal's def_code case
+-- (tex.web:8360), and scan_int's numeric constant (tex.web:8760).
+--
+-- Why it exists: \lccode, \uccode, \sfcode, \mathcode and \delcode are the
+-- tables every later layer reads.  Hyphenation needs \lccode; the math
+-- builder needs \mathcode and \delcode; \sfcode is what makes a period
+-- after a capital letter space differently from one after a lower-case
+-- letter.  None of them can be observed through typesetting yet, so what is
+-- specified here is the assignment and the read-back through \the.
+--
+-- The radix constants are here because \mathcode values are written in
+-- hexadecimal: \mathcode\`q="3171 is the idiom, and " is scan_int's hex
+-- prefix.
+--
+-- Not modelled here, and specified in prose instead:
+--   * \catcode, which is the sixth table but lives in the tokenizer;
+--   * \chardef and \mathchardef, which make meanings rather than table
+--     entries, and are specified in spec/chardef.allium;
+--   * the ranges' effect on typesetting.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule LccodeAssignmentTakesEffect {
+    when: CodeAssigned(it, lccode, ch, v)
+
+    requires:
+        TheValueIsInRange(it, lccode, v)
+
+    ensures:
+        -- \lccode\`A=1 makes \the\lccode\`A print 1.  The initial table maps
+        -- every letter to its lower case and every other character to 0.
+        CodeValue(it, lccode, ch) = v
+}
+
+rule CodeAssignmentIsLocal {
+    when: GroupEnded(it)
+
+    requires:
+        ACodeWasAssignedInThisGroup(it, kind, ch)
+
+    ensures:
+        -- The codes are in the eqtb, so the save stack restores them like any
+        -- other assignment.
+        CodeValue(it, kind, ch) = CodeValueBeforeAssignment(it, kind, ch)
+}
+
+rule InvalidCodeBecomesZero {
+    when: CodeAssigned(it, kind, ch, v)
+
+    requires:
+        not TheValueIsInRange(it, kind, v)
+
+    ensures:
+        -- "I'm going to use 0 instead of that illegal code value"
+        -- (tex.web:23051).  The assignment still happens.
+        Reported(it, "Invalid code")
+        CodeValue(it, kind, ch) = 0
+}
+
+rule DelcodeAcceptsNegativeValues {
+    when: CodeAssigned(it, delcode, ch, v)
+
+    requires:
+        v = -2
+
+    ensures:
+        -- \delcode is the one table where a negative value is legal: -1 means
+        -- "no delimiter", and the initial table is -1 everywhere except for
+        -- the null delimiter.
+        not Reported(it, "Invalid code")
+        CodeValue(it, delcode, ch) = -2
+}
+
+rule MathcodeAllowsTheActiveFlag {
+    when: CodeAssigned(it, mathcode, ch, v)
+
+    requires:
+        v = 32768
+
+    ensures:
+        -- The largest legal \mathcode is 32768, not 32767: "8000 is the flag
+        -- that makes a character active in math mode.
+        not Reported(it, "Invalid code")
+        CodeValue(it, mathcode, ch) = 32768
+}
+
+rule HexConstantIsScanned {
+    when: NumberScanned(it, s)
+
+    requires:
+        s starts with a quote
+
+    ensures:
+        -- "10 is 16 and "8000 is 32768: A-F are digits in hexadecimal, in
+        -- either case, and the value is what the digits say.
+        NumberValue(it, s) = ValueOfTheDigits(it, s, 16)
+}
+
+rule OctalConstantIsScanned {
+    when: NumberScanned(it, s)
+
+    requires:
+        s starts with an apostrophe
+
+    ensures:
+        -- '10 is 8 and '777 is 511.
+        NumberValue(it, s) = ValueOfTheDigits(it, s, 8)
+}
+
+rule ARadixStopsAtTheFirstNonDigit {
+    when: NumberScanned(it, s)
+
+    requires:
+        TheFirstCharacterAfterThePrefixIsNotADigitOfThatRadix(it, s)
+
+    ensures:
+        -- '8 has no octal digits, so the constant is empty: "Missing number,
+        -- treated as zero", and the 8 is read again as ordinary text.
+        Reported(it, "Missing number")
+        NumberValue(it, s) = 0
+}
+
+rule NumberTooBigBecomesInfinity {
+    when: NumberScanned(it, s)
+
+    requires:
+        TheValueIsLargerThan2147483647(it, s)
+
+    ensures:
+        -- "Number too big" (tex.web:8786), and the value is infinity,
+        -- @'17777777777 = 2147483647.
+        Reported(it, "Number too big")
+        NumberValue(it, s) = 2147483647
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- P1. The initial tables are iniTeX's (tex.web:4838, 5237): \lccode maps every
+--     letter to its lower case and everything else to 0, \uccode the other
+--     way, \sfcode is 1000 except 999 for letters, \mathcode is the character
+--     itself except that digits are class 7 family 0 and letters class 7
+--     family 1, and every \delcode is -1 except the null delimiter, which is
+--     0.  A format changes these: plain TeX sets \sfcode\`!=3000 and
+--     \mathcode\`!="2031, so a value read from pdftex with a format loaded is
+--     not the initial value.  The engine starts from iniTeX's, like the
+--     catcode table.
+--
+-- P2. \catcode is the sixth table and the only one not here: it lives in the
+--     tokenizer, because that is where it is observed.  spec/interp.allium
+--     states its rules.
+--
+-- P3. Why these tables are worth having before anything reads them.  An
+--     assignment that cannot be observed is not testable, and \the is what
+--     makes it observable: every rule above is a \the read-back.  The
+--     consumers — hyphenation for \lccode, the math builder for \mathcode and
+--     \delcode, the space-factor computation for \sfcode — arrive in L2.
+--
+-- P4. What \mathcode means.  The value packs a class (bits 12-14), a family
+--     (bits 8-11) and a character (bits 0-7); 0x8000 makes the character
+--     active.  The engine stores the integer and does not decode it, because
+--     decoding belongs to the math builder.
+--
+-- P5. Radix constants in a dimension.  A dimension's integer part is scanned
+--     by scan_int, so \dimen0="10pt is 16pt; but a hexadecimal or octal
+--     constant has no fraction (tex.web:8859 checks that the radix is 10), so
+--     "10.5pt is 16pt followed by the text .5pt.

@@ -1,0 +1,111 @@
+-- allium: 3
+-- Prelum L2 — hyphenation: the pattern trie, the exception list, and the
+-- values a word's positions get.
+--
+-- Reference: hyphenate (tex.web:18127), new_hyph_exceptions (tex.web:18265),
+-- new_patterns (tex.web:18727) and init_trie (tex.web:18837).
+--
+-- A pattern is a word fragment with a digit in any gap; the digit is the
+-- value of a hyphen there.  Patterns live in one trie per language, and a
+-- word is hyphenated by walking the trie at every position and keeping the
+-- highest value that reaches each gap.  An exception replaces the walk for
+-- one word.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule APatternMarksThePositionsItGives {
+    when: PatternEntered(it, language)
+
+    requires:
+        ThePatternHasNoEdgeValue(it)
+
+    ensures:
+        -- A digit between two letters marks that gap; a digit at either end
+        -- is dropped (tex.web:18809).
+        TheGapKeepsTheValue(it)
+}
+
+rule APatternIsEnteredOnce {
+    when: PatternEntered(it, language)
+
+    requires:
+        ThePatternWasAlreadyThere(it)
+
+    ensures:
+        -- TeX reports "Duplicate pattern" and then stores the new values
+        -- anyway (tex.web:18817).
+        TheNewValuesReplaceTheOld(it)
+}
+
+rule TheHighestValueWins {
+    when: WordHyphenated(it, word)
+
+    requires:
+        SeveralPatternsCoverTheGap(it)
+
+    ensures:
+        -- hyf[i] := max(hyf[i], value) for every pattern that reaches i
+        -- (tex.web:18145).
+        TheGapKeepsTheHighestValue(it)
+}
+
+rule AnExceptionReplacesThePatterns {
+    when: WordHyphenated(it, word)
+
+    requires:
+        TheWordHasAnException(it)
+
+    ensures:
+        -- The exception's positions are set and the trie is not consulted
+        -- (tex.web:18228).
+        TheHyphensAreTheExceptions(it)
+}
+
+rule TheEdgesAreNotHyphenated {
+    when: WordHyphenated(it, word)
+
+    requires:
+        TheWordIsShortEnoughForTheMinima(it)
+
+    ensures:
+        -- \lefthyphenmin and \righthyphenmin clear the ends after the walk
+        -- (tex.web:18153).
+        NoBreakIsInsideTheEdges(it)
+}
+
+rule EachLanguageHasItsOwnPatterns {
+    when: WordHyphenated(it, word)
+
+    requires:
+        ThePatternIsInAnotherLanguage(it)
+
+    ensures:
+        -- The root of a language's trie is keyed by the language, so one
+        -- language's patterns never reach another (tex.web:18135).
+        TheWordHasNoHyphens(it)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- P1. The scanner.  \patterns reads with get_x_token, so macros expand and
+--     \the inserts characters.  A character is a letter unless it is a digit
+--     and the previous character was not a digit (digit_sensed), so "a12" is
+--     the letter a with value 1 followed by the letter "1"; a full stop is the
+--     edge of the word, stored as 0, and any other character is mapped through
+--     \lccode, with 0 reported as "Nonletter".  A space ends a pattern and a
+--     right brace ends the list.  \hyphenation reads the same way, with "-"
+--     recording the current length as a hyphen position and "char_num" read
+--     as a character; a word shorter than two letters is ignored, and the
+--     language is appended to the key so two languages may share a word.
+--
+-- P2. The trie.  TeX builds a linked trie and then packs it into one array
+--     (init_trie), because the packed form is what the hyphenation loop
+--     reads.  This crate keeps an arena with sorted children: the packed form
+--     is a memory layout, not a behaviour, and both find the same patterns.
+--
+-- P3. The language.  set_cur_lang maps a \language value outside 1..=255 to
+--     0, so \language-1 and \language256 both select language 0.

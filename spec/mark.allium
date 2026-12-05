@@ -1,0 +1,89 @@
+-- allium: 3
+-- Prelum L1 — \mark and the marks the page builder keeps.
+--
+-- Reference: the primitive (tex.web:21245), the mark_node case of build_page
+-- (tex.web:19212), fire_up's top_mark update (tex.web:19730), and the
+-- split_first_mark/split_bot_mark pair \vsplit sets (tex.web:19090).
+--
+-- A mark is a token list that is not set where it is written.  It travels
+-- with the vertical list it joins, and the page builder remembers the first
+-- and the last one on each page.  When the page fires, the routine reads
+-- them as \firstmark and \botmark, and \topmark is the \botmark the page
+-- before it left.
+--
+-- Plain TeX has one class of mark, 0.  A mark written in a paragraph waits
+-- for \par, because a mark is not part of a line: it joins the page after
+-- the lines.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule AMarkIsATokenList {
+    when: AMarkIsWritten(it, text)
+
+    ensures:
+        -- The text is scanned with expansion and becomes a mark node, which
+        -- takes no room in the list and prints as \mark{...}
+        -- (tex.web:21245).
+        TheNodeIsAMarkOfClassZero(it, text)
+        ItTakesNoRoomWhereItIsWritten(it)
+}
+
+rule AMarkInAParagraphFollowsItsLines {
+    when: AMarkIsWrittenInAParagraph(it, text)
+
+    ensures:
+        -- The mark joins the enclosing list after the paragraph's lines,
+        -- not inside them (tex.web:21245).
+        TheMarkFollowsTheParagraphBox(it)
+}
+
+rule ThePageRemembersItsFirstAndLastMark {
+    when: APageWithMarksFires(it)
+
+    ensures:
+        -- \firstmark is the first mark contributed to the page and
+        -- \botmark the last, and the routine reads them while it runs
+        -- (tex.web:19212).
+        TheFirstMarkIsThePagesFirst(it)
+        TheLastMarkIsThePagesLast(it)
+}
+
+rule APageWithNoMarksKeepsTheLastOnes {
+    when: APageWithoutMarksFires(it)
+
+    ensures:
+        -- A page that contributes no mark leaves \botmark alone, and
+        -- \firstmark follows it, so the two always agree (tex.web:19730).
+        TheBotMarkIsUnchanged(it)
+        TheFirstMarkEqualsTheBotMark(it)
+}
+
+rule TheTopMarkIsThePreviousBotMark {
+    when: APageFires(it)
+
+    ensures:
+        -- \topmark is the mark that was in force when the page began,
+        -- which is the \botmark the fire before it left (tex.web:19730).
+        TheTopMarkIsThePreviousPagesBotMark(it)
+}
+
+rule AVsplitReportsItsOwnMarks {
+    when: ABoxIsSplit(it, register, height)
+
+    ensures:
+        -- \splitfirstmark and \splitbotmark describe the part that was
+        -- cut off, and are empty when it holds no mark (tex.web:19090).
+        TheSplitFirstMarkIsTheFirstInTheHead(it)
+        TheSplitBotMarkIsTheLastInTheHead(it)
+}
+
+rule AMarkSurvivesADump {
+    when: AFormatIsDumped(it)
+
+    ensures:
+        -- A mark inside a box register keeps its class and its token list
+        -- through \dump and the load that follows.
+        TheMarkIsTheSameAfterTheLoad(it)
+}

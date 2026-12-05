@@ -1,0 +1,136 @@
+-- allium: 3
+-- Prelum L3 — `\left` and `\right`.
+--
+-- Reference: the left and right noads (tex.web:13530), the separate math
+-- list the pair scans (tex.web:22369), `make_left_right` (tex.web:15017),
+-- `scan_delimiter` (tex.web:22040) and plain TeX's delimiter codes
+-- (plain.tex:122, plain.tex:966).
+--
+-- `\left` opens a math list of its own and `\right` closes it, so the body
+-- keeps a list, not a box.  When the pair is set, the body is converted
+-- first -- that is what gives its tallest height and deepest depth -- and
+-- both delimiters are then chosen for the same distance from the axis.
+-- The body's nodes are spliced between the two delimiter boxes in one
+-- hlist: a `\left`/`\right` pair is not a box wrapped around a body box,
+-- because the two are noads in the same list (tex.web:14999).
+--
+-- Not modelled: the pair's delimiters in `\overwithdelims`, which the
+-- fraction spec covers.  `\middle` is in mathmiddle.allium.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule TheDelimitersSpanTheBody {
+    when: ALeftRightPairIsSet(it, pair, style)
+
+    ensures:
+        -- The distance to cover is the greater of the body's height above
+        -- the axis and its depth below it; the delimiter must span
+        -- \delimiterfactor thousandths of it and may fall short of the whole
+        -- by no more than \delimitershortfall (tex.web:15024).
+        BothDelimitersCoverTheDistanceFromTheAxis(it)
+}
+
+rule BothDelimitersGetTheSameSize {
+    when: ALeftRightPairIsSet(it, pair, style)
+
+    ensures:
+        -- The same delta is passed to both lookups, so a pair always
+        -- matches even when the two sides have different characters
+        -- (tex.web:15026).
+        TheTwoDelimitersHaveTheSameSize(it)
+}
+
+rule TheDelimitersAreCenteredOnTheAxis {
+    when: ALeftRightPairIsSet(it, pair, style)
+
+    ensures:
+        -- `var_delimiter` shifts each box by half its height minus depth,
+        -- less the axis height of the size, so the pair sits on the axis of
+        -- the body rather than on the baseline (tex.web:13932).
+        TheBoxesAreShiftedToTheAxis(it)
+}
+
+rule ALeftRightPairIsAnInnerAtom {
+    when: ALeftRightPairIsRead(it, command)
+
+    ensures:
+        -- `\right` appends an inner noad whose nucleus is the list the pair
+        -- scanned, so the pair takes part in the spacing table as one inner
+        -- atom (tex.web:22376).
+        ThePairIsAnInnerAtom(it)
+}
+
+rule TheBodyIsSetInTheStyleOfThePair {
+    when: ALeftRightPairIsSet(it, pair, style)
+
+    ensures:
+        -- The body is a math list like any other and starts from the style
+        -- the pair is used in, so a pair inside a script is set at script
+        -- size (tex.web:15011).
+        TheBodyIsConvertedInTheStyleOfThePair(it)
+}
+
+rule ANullDelimiterTakesItsOwnSpace {
+    when: ANullDelimiterIsSet(it, delimiter)
+
+    requires:
+        TheDelimiterNamesNoCharacter(it)
+
+    ensures:
+        -- A delimiter whose family holds no character is a null box as wide
+        -- as \nulldelimiterspace, so `\left.` leaves the formula its shape
+        -- without drawing anything (tex.web:13917).
+        TheBoxIsAsWideAsTheNullDelimiterSpace(it)
+}
+
+rule ADelimiterCanBeACommand {
+    when: ADelimiterIsRead(it, token)
+
+    ensures:
+        -- A delimiter is a character with a \delcode, a control symbol such
+        -- as `\{`, or a command such as `\langle`; each names a small
+        -- variant and a large one (tex.web:22044).
+        TheCommandNamesTheTwoVariants(it)
+}
+
+rule ARightWithoutALeftIsAnError {
+    when: ARightIsRead(it)
+
+    ensures:
+        -- TeX reports "Extra \right" and recovers; the parser refuses the
+        -- formula, because a silent recovery would set a different formula
+        -- from the one that was written.
+        TheRunStopsWithItsPosition(it)
+}
+
+rule ALeftWithoutARightIsAnError {
+    when: ALeftIsRead(it)
+
+    ensures:
+        -- The input ended inside the list `\left` opened; there is no
+        -- delimiter for the right side and no way to size the pair.
+        TheRunStopsWithItsPosition(it)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- P1. The delta.  The distance is measured from the axis, not from the
+--     baseline: `delta2 := max_d + axis_height` and
+--     `delta1 := max_h - axis_height`, and the larger of the two wins.  The
+--     factor and the shortfall are applied to that distance, and the larger
+--     of the two calculations is what the lookup is given.
+--
+-- P2. The size.  The pair is set at the size of the style it is used in:
+--     display and text style use the text size, and script and
+--     script_script use their own.  `var_delimiter` then walks from that
+--     size down to text size for the small variant, and again for the large
+--     one.
+--
+-- P3. The null delimiter.  `.` is a delimiter like any other; it names no
+--     character, so the lookup finds nothing and the box is the null one.
+--     `\left.` is how a formula shows one side of a pair without drawing
+--     it.

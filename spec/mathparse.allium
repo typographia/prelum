@@ -1,0 +1,191 @@
+-- allium: 3
+-- Prelum L3 — reading a formula: the standalone front door.
+--
+-- Reference: `scan_math` (tex.web:13640), `set_math_char` (tex.web:13537),
+-- the class commands (tex.web:13616) and the family switch `\fam`
+-- (tex.web:13680).
+--
+-- A Markdown renderer has an expression and no eqtb.  It cannot ask the
+-- interpreter what `\alpha` means, so the crate carries plain TeX's math
+-- codes itself (`symbols.rs`, generated from plain.tex): a character or a
+-- command becomes a class, a family and a code, and the list that comes out
+-- is the same list `scan_math` would have built.
+--
+-- The parser refuses what it cannot set.  A wrong guess at the arity of
+-- `\frac` would corrupt the rest of the formula silently, so an unsupported
+-- construct is an error with its byte offset, and the frontier is a fact.
+--
+-- Not modelled: `\hbox`, other font changes in text, alignment and
+-- environments.  The phantom family is in mathphantom.allium.  Each is its own slice; scripts are in mathscript.allium,
+-- fractions in mathfraction.allium and the `\left...\right` pair in
+-- mathleftright.allium.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule ACharacterIsReadByItsMathCode {
+    when: ACharacterIsRead(it, character)
+
+    ensures:
+        -- A printable character is a math char whose class, family and code
+        -- are its math code (tex.web:13537).  The initial codes make a
+        -- letter a variable in family 1 and a digit a variable in family 0;
+        -- plain.tex changes 24 of the printable characters, and those keep
+        -- the code it gives them.
+        TheCharacterIsItsMathCode(it, character)
+}
+
+rule ACommandIsReadByItsMathCode {
+    when: ACommandIsRead(it, command)
+
+    ensures:
+        -- `\alpha`, `\pm`, `\sum` and the rest are `\mathchardef`s in
+        -- plain.tex; the name selects the packed code, and the code gives
+        -- the class, the family and the character.
+        TheCommandIsItsMathChar(it, command)
+}
+
+rule ALetterTakesTheCurrentFamily {
+    when: AVariableIsSet(it, character, family)
+
+    ensures:
+        -- `\fam` overrides the family of a variable atom, which is what
+        -- makes `\bf x` bold: the letter keeps its class and code and takes
+        -- family 6.  A family switch lasts to the end of its group, and a
+        -- family command reads one argument in the family it names.
+        TheFamilyIsTheSwitchedOne(it, character)
+        TheSwitchEndsWithTheGroup(it, character)
+}
+
+rule AGroupIsAListOfItsOwn {
+    when: AGroupIsRead(it, group)
+
+    ensures:
+        -- Braces make a new math list.  The list is kept as a group item so
+        -- that it can be set on its own and placed as one ordinary atom,
+        -- which is what `\mathord{...}` and `{a+b}c` need.
+        TheGroupHoldsItsOwnList(it, group)
+}
+
+rule AClassCommandChangesTheClass {
+    when: AClassCommandIsRead(it, command, argument)
+
+    ensures:
+        -- `\mathord`, `\mathbin`, `\mathrel` and the other five replace
+        -- the class of the atom or group they read, and change nothing else.
+        TheArgumentHasTheCommandsClass(it, command, argument)
+}
+
+rule ASpacingCommandInsertsItsGlue {
+    when: ASpacingCommandIsRead(it, command)
+
+    ensures:
+        -- `\,` is `\thinmuskip`, `\:` and `\>` are `\medmuskip`, `\;` is
+        -- `\thickmuskip`, `\!` is a negative thin space, and `\quad` and
+        -- `\qquad` are one and two ems.  They are mu glue, so the layout
+        -- scales them with the current size.
+        TheCommandInsertsItsMuskip(it, command)
+}
+
+rule AStyleCommandChangesTheStyle {
+    when: AStyleCommandIsRead(it, command)
+
+    ensures:
+        -- The four style commands put a style item in the list, which the
+        -- conversion applies to the atoms after it and does not print.
+        TheListChangesStyle(it, command)
+}
+
+rule ACommentIsNotPartOfTheFormula {
+    when: ACommentIsRead(it, comment)
+
+    ensures:
+        -- A `%` and the rest of its line are not part of the formula, as in
+        -- TeX.  A Markdown author may paste a commented expression.
+        TheCommentIsDropped(it, comment)
+}
+
+rule AnUnsupportedConstructIsAnError {
+    when: AConstructIsNotImplemented(it, construct)
+
+    ensures:
+        -- A construct the crate cannot set is reported with its byte offset;
+        -- it is never skipped or approximated.
+        TheRunStopsWithItsPosition(it, construct)
+}
+
+rule AnOperatorNameIsAnOpAtom {
+    when: AnOperatorNameIsRead(it, command)
+
+    ensures:
+        -- `\operatorname{sin}` is an op atom whose body is text;
+        -- `\operatorname*` also stacks its scripts, like a limit.
+        TheNameIsAnOpAtom(it)
+}
+
+rule AnOversetPutsItsTopAboveTheBase {
+    when: AnOversetIsRead(it, command)
+
+    ensures:
+        -- `\overset{a}{b}` is `\mathop{b}\limits^{a}`: an op atom with
+        -- the top in its superscript and its limits always displayed.
+        TheTopIsTheSuperscript(it)
+}
+
+rule AnUndersetPutsItsTopBelowTheBase {
+    when: AnUndersetIsRead(it, command)
+
+    ensures:
+        -- `\underset{a}{b}` is the same in the subscript.
+        TheTopIsTheSubscript(it)
+}
+
+rule AStackrelIsARelation {
+    when: AStackrelIsRead(it, command)
+
+    ensures:
+        -- `\stackrel{a}{b}` is `\mathrel{b}^{a}`: a relation whose script
+        -- is set beside it, not above and below.
+        TheBaseIsARelation(it)
+}
+
+rule ASubstackSplitsItsLines {
+    when: ASubstackIsRead(it, command)
+
+    ensures:
+        -- `\substack{a\\b}` is amsmath's `subarray`: each `\\` ends one
+        -- line, and the lines stack at script size, centered.
+        TheLinesBecomeAStack(it)
+}
+
+rule ALineBreakOutsideASubstackIsAnError {
+    when: ALineBreakIsRead(it, command)
+
+    requires:
+        TheLineBreakIsOutsideASubstack(it)
+
+    ensures:
+        -- `\\` is a line break only inside `\substack`; elsewhere the
+        -- parser still refuses it rather than breaking a formula apart.
+        TheFormulaIsRefused(it)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- P1. The input is a string.  A Markdown renderer has the text between the
+--     delimiters, not a token stream, so the parser reads bytes: `\name` is
+--     a control word, `\x` a control symbol, `%` starts a comment, and
+--     white space is ignored the way a space token is in math.
+--
+-- P2. Unicode.  A character above ASCII is read as the command it stands
+--     for -- `α` is `\alpha`, `×` is `\times` -- so the two spellings set
+--     the same glyph.  A character with no command is an error rather than
+--     a code point the font does not have.
+--
+-- P3. The interface.  `Formula::parse` reads, `Formula::layout` sets in a
+--     style with a `MathFonts` table, and `render` does both with a
+--     `display` flag, which is the shape KaTeX's `render`/`displayMode` and
+--     MathJax's `tex2svg`/`display` have.

@@ -1,15 +1,48 @@
 # prelum
 
-The unified development workspace for [Prelum](https://github.com/coreseekdev/prelum):
-every crate is a git submodule, and the root `Cargo.toml` patches each
-published git dependency to its local submodule, so one checkout builds and
-tests everything.
+The unified development workspace for Prelum: every crate is a git submodule,
+and the root `Cargo.toml` patches each published git dependency to its local
+submodule, so one checkout builds and tests everything.
+
+The workspace keeps what the crates do not: the Allium specifications
+(`spec/`), the translation rulebook (`migration/`), and the gates and
+profilers (`tools/`).
 
 ```
+crates/prelum-input/    L0: bytes -> tokens (catcodes, tokenizer, spans)
+crates/prelum-expand/   L1: the eqtb, groups, macro expansion, the main loop,
+                        registers, dimension scanning, paragraphs,
+                        alignments, unboxing and the node printer
+crates/prelum-font-tfm/ L2: TFM metrics and virtual fonts (`.vf`)
+crates/prelum-font/     L2: the metrics trait over TFM and OpenType
+crates/prelum-font-otf/ L2: OpenType metrics, MATH and XDV glyphs
+crates/prelum-shape/    L3: native words set by the shaper
+crates/prelum-type1/    L2: Type1 programs, eexec and charstring outlines
+crates/prelum-lua/      M7: Lua for the LuaTeX personality (`lua`, native only)
+crates/prelum-box/      L2: nodes, dimensions and glue setting
+crates/prelum-hyphen/   L2: hyphenation patterns and exceptions
+crates/prelum-par/      M1: Knuth-Plass line breaking and the paragraph
+crates/prelum-format/   M2: the state `\dump` writes and a load restores
+crates/prelum-scene/    M1: a page as a flat list of drawing ops
+crates/prelum-svg/      M1: the SVG writer, scene in and bytes out
+crates/prelum-woff2/    M1: the embedded font, Type1 outlines as WOFF2
+crates/prelum-cli/      the `prelum` binary
+spec/                   Allium specifications, one per module
+migration/RULEBOOK.md   how WEB-Pascal is translated; read before writing code
+tools/                  spec coverage, gates and profilers
+```
+
+```sh
 git clone --recurse-submodules https://github.com/typographia/prelum.git
 cd prelum
 cargo test --workspace
-cargo run -p prelum-cli --features lua -- --help
+cargo run -p prelum-cli --features lua -- a.tex --lua   # \directlua runs
+allium check spec/lexer.allium                          # specification diagnostics
+tools/pgf-vectors.py                                    # the vector gate
+tools/pgf-pixels.py                                     # the pixel gate
+tools/t3-pixels.py                                      # xetex against xelatex
+tools/quick-gate.sh                                     # the fast loop
+tools/profile.sh heap a.tex                             # heap flame graph (docs/09)
 ```
 
 To update a crate, commit it in its own repository and bump the submodule:

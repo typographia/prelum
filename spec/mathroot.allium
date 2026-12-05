@@ -1,0 +1,102 @@
+-- allium: 3
+-- Prelum L3 — the index of a root: `\root n \of` and `\sqrt[n]`.
+--
+-- Reference: plain TeX's `\root` macro (plain.tex:1018).  The primitive
+-- `\radical` has no index field, so plain TeX builds one out of boxes: the
+-- index in script_script style, a 5mu kern, a raise of three fifths of the
+-- radical's height less its depth, a -10mu kern, and the radical itself.
+--
+-- `\sqrt[n]` is LaTeX's `\root n \of`, so both spellings make the same
+-- atom.  The index is a list, not a box: it is set when the radical is.
+--
+-- Not modelled: the `\radical` primitive, which takes a 27-bit delimiter
+-- code and can build a sign other than the square root's.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule ARootIndexIsSetAtScriptScript {
+    when: ARootIsSet(it, radical, style)
+
+    requires:
+        TheRadicalHasAnIndex(radical)
+
+    ensures:
+        -- The index is set at script_script style whatever the style of the
+        -- formula, so a root inside a script still has a readable index
+        -- (plain.tex:1019).
+        TheIndexIsSmall(it)
+}
+
+rule TheIndexIsRaisedByThreeFifths {
+    when: ARootIsSet(it, radical, style)
+
+    requires:
+        TheRadicalHasAnIndex(radical)
+
+    ensures:
+        -- The box is raised by three fifths of the radical's height less
+        -- its depth, which puts the index against the sloped part of the
+        -- sign (plain.tex:1022).
+        TheIndexIsRaised(it)
+}
+
+rule TheIndexStandsBeforeTheSign {
+    when: ARootIsSet(it, radical, style)
+
+    requires:
+        TheRadicalHasAnIndex(radical)
+
+    ensures:
+        -- A 5mu kern before the index and a -10mu kern after it, both in
+        -- the math units of the style the root is set in (plain.tex:1022).
+        TheKernsStandAroundTheIndex(it)
+}
+
+rule ASqrtIndexIsReadAsARoot {
+    when: ASqrtIndexIsRead(it, command)
+
+    ensures:
+        -- `\sqrt[n]{x}` is `\root n \of {x}`, so the bracket is read as a
+        -- list up to `]` and becomes the radical's index; `\root` reads its
+        -- index up to `\of` the same way.
+        TheBracketBecomesTheIndex(it)
+}
+
+rule ARootWithoutItsOfIsAnError {
+    when: ARootIsRead(it, command)
+
+    ensures:
+        -- A `\root` whose `\of` never comes has no body to take the root
+        -- of; TeX's delimited macro would run to the end of the input.
+        TheRunStopsWithItsPosition(it)
+}
+
+rule AnOfWithoutItsRootIsAnError {
+    when: AnOfIsRead(it, command)
+
+    ensures:
+        -- `\of` is only meaningful as the second half of `\root n \of`.
+        TheRunStopsWithItsPosition(it)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- P1. The source.  `\radical` in tex.web has one delimiter field and no
+--     place for an index, so the index in plain TeX is a box construction,
+--     not a noad field.  Reproducing it means the port's numbers come from
+--     a macro rather than from `make_radical`; that is why the kern is 5mu
+--     and -10mu, and the raise is a decimal of the sign's own size.
+--
+-- P2. The order.  The kerns are in the enclosing math list and take their
+--     mu from the style the root is set in, not from the index's
+--     script_script style.  One mu is the symbol font's quad divided by 18
+--     and truncated, as `x_over_n` does (tex.web:13867): at ten point, a
+--     mu is 36,408sp and 5mu is 182,040sp, which a run of TeX confirms.
+--
+-- P3. The square root.  With no index the radical is exactly the
+--     `make_radical` box, so `\sqrt{x}` and `\root 2 \of {x}` differ: the
+--     second still carries the index `2`.

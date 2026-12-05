@@ -1,0 +1,91 @@
+-- allium: 3
+-- Prelum L2 — box shifts: \moveleft, \moveright, \raise, \lower.
+--
+-- Reference: tex.web 21035 (the four commands and box_end), and 6220
+-- (hlist_out and vlist_out, which add shift_amount to the position they set
+-- the box at).
+--
+-- A shift is not a dimension of the box: it does not change the width, and it
+-- does not move the boxes after it.  It moves the ink, which is why it lives
+-- on the box rather than in the list, and why \showbox prints it after the
+-- dimensions.
+--
+-- Not modelled here: the shift a box register already carries when it is
+-- copied, which is simply kept, and the \raise/\lower of a rule, which TeX
+-- does not have.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule AMoveLeftMovesTheNextBoxLeft {
+    when: ABoxIsShiftedLeft(it, box)
+
+    ensures:
+        -- \moveleft<dimen> in vertical mode shifts the next box left by the
+        -- dimension: the shift is negative, and the box's own dimensions are
+        -- unchanged (tex.web:21035).
+        TheShiftIsNegative(it, box)
+        TheDimensionsAreUnchanged(it, box)
+}
+
+rule AMoveRightMovesTheNextBoxRight {
+    when: ABoxIsShiftedRight(it, box)
+
+    ensures:
+        -- \moveright<dimen> is the same with the other sign.
+        TheShiftIsPositive(it, box)
+}
+
+rule ARaiseRaisesTheNextBox {
+    when: ABoxIsRaised(it, box)
+
+    ensures:
+        -- \raise<dimen> in horizontal mode moves the box up: the shift is
+        -- positive, because a shift is measured upwards.
+        TheShiftIsPositive(it, box)
+}
+
+rule ALowerLowersTheNextBox {
+    when: ABoxIsLowered(it, box)
+
+    ensures:
+        -- \lower<dimen> moves the box down: the shift is negative.
+        TheShiftIsNegative(it, box)
+}
+
+rule AShiftIsForgottenAfterOneBox {
+    when: ABoxIsShifted(it, box)
+
+    ensures:
+        -- The shift belongs to one box.  The next box in the same list is not
+        -- shifted, and the box that took the shift does not shift its
+        -- neighbours (tex.web:21035).
+        TheNextBoxIsNotShifted(it, box)
+}
+
+rule AShiftBelongsToTheBoxItScans {
+    when: ABoxIsShiftedRight(it, box)
+
+    ensures:
+        -- The shift is the box context of the box the command reads, so it
+        -- belongs to that box even when the box has contents:
+        -- \moveright20pt\vbox{\hbox{x}} moves the \vbox and leaves the
+        -- \hbox alone.  The outer \vbox is then as wide as the shift plus
+        -- the inner width (tex.web:20858, 20882, 13205).
+        TheShiftIsOnTheScannedBox(it, box)
+}
+
+rule AShiftNeedsItsMode {
+    when: AShiftIsCommanded(it, command)
+
+    requires:
+        TheModeDoesNotAllowIt(it, command)
+
+    ensures:
+        -- \moveleft and \moveright are vertical-mode commands and
+        -- \raise and \lower are horizontal-mode ones; the wrong mode is
+        -- reported and no shift is taken.
+        TheWrongModeIsReported(it, command)
+        NoShiftIsTaken(it, command)
+}

@@ -1,0 +1,93 @@
+-- allium: 3
+-- Prelum M2 — the shape of a paragraph: \parshape and \hangindent.
+--
+-- Reference: the \parshape scanner (tex.web:23285), the line width
+-- computation in line_break (tex.web:16743) and the packing of each line in
+-- post_line_break (tex.web:17429).
+--
+-- A paragraph is one width wide by default: \hsize.  \parshape replaces it
+-- line by line, and \hangindent replaces it after (or before) one line.  The
+-- shape carries both the width and the left margin of each line; the margin
+-- is not part of the line, it is the shift the line box is given when it
+-- joins the vertical list.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule AParagraphShapeSetsEachLinesWidth {
+    when: AParagraphShapeIsAssigned(it, shape)
+
+    ensures:
+        -- Each of the first n lines takes its own (indent, width) pair
+        -- (tex.web:16743), and the last pair applies to every line after
+        -- them, which is what makes `\parshape 1 i w` set the whole
+        -- paragraph.
+        EachLineTakesItsOwnWidthAndIndent(it)
+        TheLastEntryAppliesToEveryLineAfter(it)
+}
+
+rule AHangingIndentNarrowsTheLinesItAppliesTo {
+    when: AHangingIndentIsSet(it, indent, after)
+
+    ensures:
+        -- \hangindent narrows a line by |indent| and moves it right by
+        -- indent when indent is positive; a negative indent narrows the
+        -- line without moving it (tex.web:16720).  \hangafter says which
+        -- lines: the first |after| when it is negative, the rest when it is
+        -- positive.
+        TheHangingLinesAreNarrowerByTheIndent(it)
+        TheIndentIsTheLeftMarginWhenItIsPositive(it)
+        HangAfterChoosesTheLines(it)
+}
+
+rule AParagraphShapeEndsWithItsGroup {
+    when: AParagraphShapeIsAssignedInAGroup(it)
+
+    ensures:
+        -- The shape is a pointer in TeX, and eq_define saves the old one
+        -- (tex.web:23285), so a list environment that sets a shape gets the
+        -- paragraph after it back at full width.
+        TheShapeBeforeTheGroupComesBack(it)
+}
+
+rule AParagraphShapeReadsAsItsLineCount {
+    when: AParagraphShapeIsRead(it)
+
+    ensures:
+        -- `\the\parshape` is the number of lines, or 0 when the paragraph
+        -- has the normal shape (tex.web:8511).
+        TheNumberOfLinesIsReported(it)
+}
+
+rule ALineIsPackedToItsOwnWidth {
+    when: AParagraphLineIsPacked(it, line)
+
+    ensures:
+        -- post_line_break packs each line to the width its number selects
+        -- and gives the box the indent as its shift (tex.web:17429).
+        TheBoxTakesTheLinesWidth(it, line)
+        TheBoxIsShiftedByTheLinesIndent(it, line)
+}
+
+rule AnInsertionStartsWithTheNormalShape {
+    when: AnInsertionIsStarted(it)
+
+    ensures:
+        -- `\insert` opens its group and calls normal_paragraph
+        -- (tex.web:21209), so the note it holds is set at \hsize even when
+        -- the insertion point sits in a list whose \parshape indents the
+        -- page text.  The enclosing shape comes back with the group.
+        TheInsertionHasTheNormalShape(it)
+        TheEnclosingShapeComesBack(it)
+}
+
+rule AParagraphShapeEndsWithTheParagraph {
+    when: AParagraphEnds(it)
+
+    ensures:
+        -- normal_paragraph resets \hangindent, \hangafter and \parshape
+        -- once the lines are made (tex.web:20756), so the next paragraph is
+        -- \hsize wide unless it asks for a shape of its own.
+        TheNextParagraphHasTheNormalShape(it)
+}

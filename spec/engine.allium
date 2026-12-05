@@ -1,0 +1,89 @@
+-- allium: 3
+-- Prelum L1 — the engine's identity: which TeX it says it is.
+--
+-- Reference: \pdftexversion (pdftex.web:309, 9867), \pdftexrevision
+-- (pdftex.web:310, 10857), \pdfstrcmp (pdftex.web:34169) and \pdffilesize
+-- (pdftex.web:11144).
+--
+-- Why it exists: a format asks the engine who it is before it uses an
+-- extension, and the answer decides which path the format takes.  LaTeX asks
+-- with \ifdefined tests (latex.ltx:1117) and expl3 asks with \pdfstrcmp and
+-- \pdftexversion; an engine that answers none of them is told "LaTeX requires
+-- expl3" and stops.
+--
+-- The acceptance oracle is pdflatex -output-format=dvi, so Prelum claims
+-- pdfTeX 1.40.  The claim is about behaviour and not about a name: what a
+-- format tests is whether the primitive exists and what it returns, so the
+-- version and the revision are the only two numbers that matter, and both
+-- live in one place (PDFTEX_VERSION and PDFTEX_REVISION in expand.rs).
+--
+-- Not modelled here, and specified in prose instead:
+--   * the rest of pdfTeX's extensions (\pdfoutput, \pdfliteral, the image
+--     and font primitives), which are added when a document needs them;
+--   * \pdftexbanner, which is a string about a particular build;
+--   * what \pdffilesize searches: the driver resolves the name, because the
+--     engine never touches the file system (docs/01-architecture.md).
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule TheEngineIsPdftex {
+    when: TheEngineIdentityIsAsked(it)
+
+    requires:
+        true
+
+    ensures:
+        -- \the\pdftexversion is 140: pdfTeX 1.40, the version whose
+        -- primitives this engine implements.
+        TheVersionIsOneHundredAndForty(it)
+        -- \pdftexrevision expands to the characters "28", the revision the
+        -- oracle prints.
+        TheRevisionIsTheTextTwentyEight(it)
+}
+
+rule AStringComparisonComparesBytes {
+    when: AStringComparisonIsAsked(it)
+
+    requires:
+        TheTwoTextsDiffer(it)
+
+    ensures:
+        -- The answer is -1 or 1, the sign of the first byte that differs.
+        TheAnswerIsTheSignOfTheDifference(it)
+}
+
+rule APrefixComesFirst {
+    when: AStringComparisonIsAsked(it)
+
+    requires:
+        OneTextIsAPrefixOfTheOther(it)
+
+    ensures:
+        -- The shorter text is the smaller one, so "ab" is greater than "a".
+        TheShorterTextIsSmaller(it)
+}
+
+rule TheShellIsNeverAvailable {
+    when: TheShellEscapeIsRead(it)
+
+    ensures:
+        -- \pdfshellescape is 1 when a shell is available, 2 when it is
+        -- restricted, 0 when there is none (pdftex.web:9889).  The engine
+        -- never runs a shell -- it does no I/O of its own -- so the answer
+        -- is always 0, which is the value pdfTeX gives when \write18 is
+        -- disabled.
+        TheValueIsZero(it)
+}
+
+rule TheSizeOfAFileIsItsLength {
+    when: TheSizeOfAFileIsAsked(it)
+
+    requires:
+        TheFileExists(it)
+
+    ensures:
+        -- The size is the number of bytes, and an empty file is zero.
+        TheSizeIsTheNumberOfBytes(it)
+}

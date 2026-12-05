@@ -1,0 +1,60 @@
+-- allium: 3
+-- Reference model: dvitype.web — the reader our DVI gate parses.
+--
+-- Every probe in this repository compares two files by running `dvitype` and
+-- reading its dump, so the dump's conventions are part of the gate: what a
+-- register means, when it is set, and what a line of the dump claims.  This
+-- file models those conventions and `tools/prelum-refgate` checks them against the
+-- real program.
+--
+-- Source of record: `refs/engines/texlive-source/texk/web2c/dvitype.web`.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule PushSavesTheSixRegisters {
+    when: APushIsRead(r, level)
+
+    ensures:
+        -- `push` saves `(h, v, w, x, y, z)` and `pop` restores all six
+        -- (dvitype.web:499).  A reader that saved only the position would
+        -- misplace every `w0`/`y0` that follows a box, which is most of them.
+        TheSixRegistersAreSaved(r, level)
+        APopRestoresAllSix(r, level)
+}
+
+rule ARightDoesNotSetW {
+    when: ARightIsRead(r, amount)
+
+    ensures:
+        -- `right1..4` move `h` and leave `w` alone (dvitype.web:521).  Only
+        -- `w0..4` set `w`, and only `x0..4` set `x`; the same holds for
+        -- `down`/`y`/`z` in the vertical direction.  The distinction is what
+        -- makes the parameterless commands possible: they read the register,
+        -- so the register has to mean "the last value written by a command
+        -- that set it", not "the last movement".
+        TheWidthRegisterKeepsItsValue(r)
+}
+
+rule ARegisterCommandPrintsItsValue {
+    when: ARegisterCommandIsRead(r, register)
+
+    ensures:
+        -- The dump prints the value the register holds after the command, so
+        -- `w0 242723` names the width even though the file carries no
+        -- operand, and a reader of the dump can recover the movement without
+        -- tracking the register itself.
+        TheDumpShowsTheRegisterValue(r, register)
+}
+
+rule TheDumpIsLineNumbered {
+    when: ACommandIsRead(r, at)
+
+    ensures:
+        -- Every command line starts with the byte offset of the command in
+        -- the file, so two dumps can be aligned by offset, and a command that
+        -- disappears from one side shifts every later offset -- which is how
+        -- the DVI work found that a box was writing bytes it should not.
+        TheLineStartsWithItsOffset(r, at)
+}

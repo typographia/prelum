@@ -1,0 +1,113 @@
+-- allium: 3
+-- Prelum L1 — \afterassignment.
+--
+-- Reference: the after_assignment case of main_control (tex.web:23470), the
+-- global after_token (tex.web:23464) and the insertion at the end of every
+-- assignment (tex.web:23474).
+--
+-- Why it exists: \afterassignment lets a macro put one token after the
+-- assignment that follows it without knowing which assignment that is.
+-- trip.tex pairs it with \futurelet on line 434 to look at the register the
+-- assignment leaves behind.
+--
+-- Not modelled here, and specified in prose instead:
+--   * prefix commands (\global, \long, \outer), which are not assignments
+--     themselves and so do not trigger the hook (A3);
+--   * a saved token that is never claimed, which is simply dropped at end of
+--     input (A4).
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule AfterassignmentSavesTheNextToken {
+    when: AfterassignmentExecuted(it, tok)
+
+    requires:
+        ATokenFollows(it)
+
+    ensures:
+        -- get_token, not get_x_token: the token is read unexpanded and put
+        -- aside, so \afterassignment\a\count0=1 saves \a and calls it only
+        -- after the count is set.
+        TheTokenIsSavedUnexpanded(it)
+}
+
+rule AfterassignmentRunsAfterTheAssignment {
+    when: AfterassignmentExecuted(it, tok)
+
+    requires:
+        AnAssignmentFollows(it)
+
+    ensures:
+        -- The hook is at the end of the assignment cases, so the assignment
+        -- has already taken effect: \def\a{\the\count0}\afterassignment\a
+        -- \count0=5 prints 5.
+        TheTokenRunsAfterTheAssignment(it)
+}
+
+rule AfterassignmentWaitsForAnAssignment {
+    when: AfterassignmentExecuted(it, tok)
+
+    requires:
+        ACommandThatIsNotAnAssignmentFollows(it)
+
+    ensures:
+        -- Only an assignment claims the token: after \afterassignment a, the
+        -- b in \afterassignment a b\count0=1 is printed first and the a runs
+        -- when the count is set.
+        TheTokenIsStillPending(it)
+}
+
+rule AfterassignmentKeepsOnlyTheLatestToken {
+    when: AfterassignmentExecuted(it, tok)
+
+    requires:
+        AnotherAfterassignmentFollows(it)
+
+    ensures:
+        -- after_token is one halfword, so the second \afterassignment
+        -- overwrites the first: \afterassignment a\afterassignment
+        -- b\count0=1 prints b, not a.
+        TheFirstTokenIsDropped(it)
+}
+
+rule AfterassignmentIsNotGroupScoped {
+    when: AfterassignmentExecuted(it, tok)
+
+    requires:
+        TheGroupEndsBeforeTheAssignment(it)
+
+    ensures:
+        -- after_token is global and is not on the save stack, so
+        -- {\afterassignment a}\count0=1 prints a when the count is set
+        -- outside the group.
+        TheTokenSurvivesTheGroup(it)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- A1. The scan.  \afterassignment calls get_token, so exactly one token is
+--     read and it is not expanded.  A control sequence saved this way is
+--     called when it comes back, because the main loop expands the token it
+--     inserts.
+--
+-- A2. One token.  after_token is a single halfword, not a list: a second
+--     \afterassignment before the assignment replaces the saved token and
+--     the first one is never run.  This is the difference from \aftergroup,
+--     whose tokens accumulate.
+--
+-- A3. Which commands count.  The insertion sits at the end of the
+--     assignment cases of main_control, so \def, \let, every register and
+--     parameter assignment, and the code and font-int assignments all claim
+--     the token.  \global, \long and \outer are prefix commands: they set
+--     a flag and are not assignments, so \global\afterassignment a
+--     \count0=1 saves nothing.  A \relax, a \message or a character does
+--     not claim it either; the token waits for the next assignment.
+--
+-- A4. Lifetime.  after_token is initialised to zero (tex.web:23467) and is
+--     never saved or restored, so a group boundary does not touch it.  A
+--     token that no assignment ever claims is dropped at end of input
+--     without an error.

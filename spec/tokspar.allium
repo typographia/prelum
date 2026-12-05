@@ -1,0 +1,175 @@
+-- allium: 3
+-- Prelum L1 — the token parameters.
+--
+-- Reference: the token-list parameters of region 4 (tex.web:4720), their
+-- assignment in do_assignments (tex.web:22945), the copy branch
+-- (@<If the right-hand side is a token parameter...@>, tex.web:22970), the
+-- braces around an \output list (tex.web:22959) and scan_something_internal's
+-- token-list case (tex.web:8397).
+--
+-- Why it exists: \everypar, \output and their seven siblings hold token
+-- lists that the paragraph builder, the page builder and the error routine
+-- will read.  They are not registers: the list is stored unexpanded, the
+-- parameter is not expandable, and \show prints the parameter's own name
+-- rather than the list.  trip.tex assigns \everypar on line 55 and reads
+-- \the\output on line 60.
+--
+-- Not modelled here, and specified in prose instead:
+--   * the paragraph and page builders that execute the lists;
+--   * \everyjob, which is read when a job starts;
+--   * \errhelp, which only an error message reads.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule ATokenParameterTakesABracedList {
+    when: TokenParameterAssigned(it, p, list)
+
+    requires:
+        TheRightHandSideWasBraced(it)
+
+    ensures:
+        -- \everypar{A} stores the token list unexpanded, and \the inserts
+        -- it: \message{[\the\everypar]} prints "[A]".
+        TokenParameterValue(it, p) = list
+}
+
+rule TheOutputListIsEnclosedInBraces {
+    when: TokenParameterAssigned(it, p, list)
+
+    requires:
+        p = output
+        TheListIsNotEmpty(it)
+
+    ensures:
+        -- The output routine is called with the page box as its argument, so
+        -- the stored list is "{...}" (tex.web:22959): \output{\relax}
+        -- makes \the\output insert "{\relax }".
+        TheStoredListHasBraces(it)
+}
+
+rule ATokenParameterCopiesAnotherList {
+    when: TokenParameterAssigned(it, p, list)
+
+    requires:
+        TheRightHandSideWasATokenList(it)
+
+    ensures:
+        -- The copy branch: \everypar=\toks0, \toks0=\everypar and
+        -- \everypar=\output all copy the list, and neither side is
+        -- consumed.
+        TokenParameterValue(it, p) = TheSourceList(it)
+}
+
+rule ATokenParameterAssignmentIsLocal {
+    when: GroupEnded(it)
+
+    requires:
+        ATokenParameterWasAssignedInThisGroup(it, p)
+
+    ensures:
+        -- The list is in the eqtb, so a group restores it.
+        TokenParameterValue(it, p) = TokenParameterValueBeforeTheGroup(it, p)
+}
+
+rule AGlobalTokenParameterSurvivesTheGroup {
+    when: GroupEnded(it)
+
+    requires:
+        ATokenParameterWasAssignedGloballyInThisGroup(it, p)
+
+    ensures:
+        -- \global\everypar{...} writes through the save stack.
+        TokenParameterValue(it, p) = TheGlobalList(it)
+}
+
+rule TheReadsATokenParameter {
+    when: TokenParameterReadByThe(it, p)
+
+    requires:
+        true
+
+    ensures:
+        -- \the is the only reader, as it is for a \toks register, and it
+        -- inserts the list itself: the tokens are then read and expanded by
+        -- the main loop.
+        TheInsertedTokensAreTheList(it)
+}
+
+rule ShowPrintsTheParameterName {
+    when: TokenParameterShown(it, p)
+
+    requires:
+        true
+
+    ensures:
+        -- print_cmd_chr prints assign_toks as the parameter's own name, so
+        -- \show\everypar gives "> \everypar=\everypar." and never the
+        -- list.
+        TheTranscriptLineIsTheParameterName(it)
+}
+
+rule LetCopiesATokenParameterMeaning {
+    when: LetExecuted(it, cs, p)
+
+    requires:
+        TheSourceWasATokenParameter(p)
+
+    ensures:
+        -- \let copies the meaning, which names the slot: \let\x=\everypar
+        -- then \x{A} assigns \everypar, and \ifx\x\everypar is true.
+        MeaningOf(it, cs) = token_parameter_meaning(p)
+}
+
+rule ATokenParameterIsNotExpandable {
+    when: TokenExpanded(it, p)
+
+    requires:
+        TheTokenWasATokenParameter(p)
+
+    ensures:
+        -- \everypar is an assignment, not a macro: \edef\x{\everypar}
+        -- stores the control sequence itself, and get_token does not expand
+        -- it.
+        TheTokenIsNotExpanded(it)
+}
+
+rule TokenParametersStartEmpty {
+    when: TokenParameterRead(it, p)
+
+    requires:
+        NothingHasAssigned(it, p)
+
+    ensures:
+        -- iniTeX leaves every list empty, so \the\everypar inserts nothing
+        -- and \showthe\everypar prints "> .".
+        TokenParameterValue(it, p) = empty_list
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- T1. The table.  Nine fixed slots in region 4 of the eqtb, in this order:
+--     output, everypar, everymath, everydisplay, everyhbox, everyvbox,
+--     everyjob, everycr, errhelp (tex.web:4720).  A tenth, parshape, is a
+--     different kind of value and is not here.
+--
+-- T2. Assignment.  The right-hand side is either a braced list, scanned
+--     without expansion (scan_toks(false,false)), or another token parameter
+--     or token register, whose list is copied.  A \par or a missing brace is
+--     reported and the parameter is left alone.
+--
+-- T3. \output.  The list is stored with a brace pair around it, because the
+--     output routine is called with the page box as its argument.  An empty
+--     list gets no braces.  The braces are ordinary begin-group and
+--     end-group tokens, so \the\output inserts them too.
+--
+-- T4. Reading.  Only \the reads a token parameter; \the\output inserts the
+--     list into the input, where the main loop expands it.  A token parameter
+--     is not a number, so \count0=\everypar is "Missing number".
+--
+-- T5. \show.  print_cmd_chr prints an assign_toks meaning as the parameter's
+--     name, so \show\everypar is "> \everypar=\everypar." whatever the
+--     list holds.  The list is visible through \showthe, which uses \the.

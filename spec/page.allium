@@ -1,0 +1,481 @@
+-- allium: 3
+-- Prelum L1 — the page builder.
+--
+-- Reference: the contribution loop (tex.web:19460), the \topskip insertion
+-- (tex.web:19509), the box case (tex.web:19520), the glue case
+-- (tex.web:19531), try_break (tex.web:19552), fire_up (tex.web:19709) and
+-- the return from the output routine (tex.web:19937).
+--
+-- TeX builds the page lazily: material is appended to the outermost vertical
+-- list and measured as it arrives, and the eight page quantities are that
+-- running total.  When a break costs too much or ejects, the page is packed
+-- at the break and handed to \output.  This spec covers the measurements,
+-- the break and the hand-over; insertions, marks and \vsplit are not here.
+--
+-- The two rules that make the arithmetic surprising are both here: the first
+-- box is preceded by a \topskip glue, so a page of short lines still has its
+-- baselines where the page grid wants them, and a glue after a box is not
+-- measured until the next box arrives, because TeX keeps it as a possible
+-- breakpoint instead of adding it to the total.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule APageStartsWithTopSkip {
+    when: ABoxIsContributedToAnEmptyPage(it, box)
+
+    ensures:
+        -- The page begins with \glue(\topskip) of width \topskip - height,
+        -- or of width zero when the box is taller than \topskip.
+        TheTopSkipGluePrecedesTheBox(it)
+        ThePageTotalIsAtLeastTopSkip(it)
+        -- The glue is measured like any other, so its stretch and shrink
+        -- join the totals even though its width may be zero
+        -- (tex.web:19538).
+        TheTopSkipStretchJoinsThePage(it)
+        TheTopSkipShrinkJoinsThePage(it)
+}
+
+rule GlueBeforeTheFirstBoxIsDiscarded {
+    when: GlueIsContributedToAnEmptyPage(it)
+
+    ensures:
+        -- There is nothing above it to separate, so the page is unchanged
+        -- and the glue is not part of it (tex.web:19495).
+        TheGlueIsNotOnThePage(it)
+}
+
+rule AGlueAfterABoxWaitsForTheNextBox {
+    when: GlueFollowsABoxOnThePage(it)
+
+    ensures:
+        -- The glue is a legal breakpoint, so it is kept unmeasured until the
+        -- next box says where the page would break (tex.web:19496).
+        ThePageTotalIsUnchanged(it)
+        TheGlueIsMeasuredWithTheNextBox(it)
+}
+
+rule APenaltyMeasuresTheGlueBeforeIt {
+    when: APenaltyFollowsAGlueOnThePage(it)
+
+    ensures:
+        -- `append_penalty` calls build_page (tex.web:21251), so the glue
+        -- that was waiting for a box is measured before the penalty's break
+        -- is costed.  A \vskip behind a penalty can therefore make the page
+        -- overfull there even when the box above it leaves room.
+        TheGlueJoinsThePageBeforeTheBreak(it)
+        TheBreakSeesTheTallerPage(it)
+}
+
+rule TopSkipIsABreakOnlyAfterSomethingThatCanPrecedeOne {
+    when: TheTopSkipGlueIsContributed(it)
+
+    ensures:
+        -- The page has no head node of its own, so its front is the glue
+        -- head TeX keeps and nothing can break there; an insertion or a
+        -- mark is a node a break may follow, so the same glue is costed as
+        -- soon as one of them is on the page (tex.web:19496, tex.web:19509).
+        TheTopSkipGlueIsCostedOnlyWhenThePageIsNotEmpty(it)
+}
+
+rule TheDepthIsClampedToMaxDepth {
+    when: ABoxDeeperThanMaxDepthIsContributed(it, box)
+
+    ensures:
+        -- The excess depth moves into the total, so the next box starts from
+        -- \maxdepth below the baseline (tex.web:19527).
+        ThePageDepthIsMaxDepth(it)
+        TheExcessMovesToThePageTotal(it)
+}
+
+rule AGluesStretchAndShrinkAreCounted {
+    when: AGlueIsMeasuredOnThePage(it, glue)
+
+    ensures:
+        -- Each order of infinity has its own total, and the shrink has one.
+        ItsStretchJoinsItsOrder(it, glue)
+        ItsShrinkJoinsThePageShrink(it, glue)
+}
+
+rule ALeadersNodeIsGlueOnThePage {
+    when: ALeadersNodeIsContributed(it, leaders)
+
+    ensures:
+        -- A leaders node is a glue node with a different subtype, so the
+        -- page builder treats it exactly like glue: it is a legal
+        -- breakpoint, and when it is measured its width, stretch and
+        -- shrink join the totals (tex.web:19498).
+        TheLeadersGlueIsABreakpoint(it)
+        TheLeadersWidthJoinsThePageTotal(it)
+        ItsStretchJoinsItsOrder(it, leaders)
+        ItsShrinkJoinsThePageShrink(it, leaders)
+}
+
+rule GlueOnAPageWithOnlyInsertionsIsDiscarded {
+    when: GlueIsContributedToAPageOfInsertions(it)
+
+    ensures:
+        -- An insertion opens the page without starting it, and the page
+        -- builder does not look at glue until a box has: the glue is
+        -- recycled rather than measured (tex.web:19495).
+        TheGlueIsNotOnThePage(it)
+}
+
+rule AGlueAfterAGlueIsNotABreakpoint {
+    when: AGlueFollowsAGlueOnThePage(it)
+
+    ensures:
+        -- precedes_break is false for a glue, a kern and a penalty, so a
+        -- glue that follows one only adds to the break that is already
+        -- there instead of making a second (tex.web:19496).
+        TheGlueAddsToTheBreakBeforeIt(it)
+        TheSecondBreakIsNotCosted(it)
+}
+
+rule ThePageTraceNamesItsGoal {
+    when: ThePageStarts(it)
+
+    requires:
+        ThePageTracingIsOn(it)
+
+    ensures:
+        -- freeze_page_specs prints "%% goal height=…, max depth=…" once per
+        -- page, with the values it just froze (tex.web:19326).
+        TheTraceNamesTheGoal(it)
+        TheTraceNamesTheMaxDepth(it)
+}
+
+rule TheBreakTraceNamesItsCost {
+    when: ABreakpointIsCosted(it)
+
+    requires:
+        ThePageTracingIsOn(it)
+
+    ensures:
+        -- try_break prints "% t=… g=… b=… p=… c=…", with a star for an
+        -- awful badness or cost, and a sharp when the break is at least as
+        -- good as the best so far — the test comes after the print
+        -- (tex.web:19579).
+        TheTraceNamesTheTotals(it)
+        TheTraceNamesTheBadnessAndPenalty(it)
+        TheTraceNamesTheCost(it)
+        TheTraceMarksTheBestBreak(it)
+}
+
+rule AParagraphStartMeasuresThePendingGlue {
+    when: AParagraphStartsOnThePage(it)
+
+    ensures:
+        -- new_graf appends \parskip and then calls build_page, so the glue
+        -- that was waiting for a box is measured before \everypar runs and
+        -- a \showthe \pagetotal there already counts it (tex.web:21128).
+        -- build_page walks the contributions in order, so that glue is also
+        -- measured before the \parskip's own break is costed: only the
+        -- node whose break has to wait for the paragraph's level waits
+        -- (tex.web:19460).
+        ThePendingGlueIsMeasured(it)
+        ThePageTotalIncludesIt(it)
+}
+
+rule ThePageGoalIsVsizeWhenThePageStarts {
+    when: ThePageStarts(it)
+
+    ensures:
+        -- freeze_page_specs copies \vsize and \maxdepth once; a later
+        -- assignment changes the next page, not this one (tex.web:19210).
+        ThePageGoalIsTheVsizeAtThatMoment(it)
+        TheMaxDepthIsTheOneAtThatMoment(it)
+}
+
+rule APageFiresAtAnEjectPenalty {
+    when: AnEjectPenaltyIsContributed(it)
+
+    ensures:
+        -- A penalty at or below eject fires the page at the best break so
+        -- far (tex.web:19582).
+        ThePageIsFired(it)
+}
+
+rule APenaltyOfInfinityInhibitsTheBreak {
+    when: APenaltyIsContributed(it, p)
+
+    requires:
+        p >= 10000
+
+    ensures:
+        -- A penalty of at least inf_penalty keeps its node in the page list
+        -- but is not a breakpoint: it is never costed and never fires the
+        -- page, however full the page is (tex.web:19552).
+        not ThePageIsFired(it)
+}
+
+rule AnOverfullPageFiresUp {
+    when: ThePageCannotShrinkToItsGoal(it)
+
+    ensures:
+        -- A break whose badness is awful fires the page as well, so a page
+        -- that cannot be made to fit is shipped rather than growing.
+        ThePageIsFired(it)
+}
+
+rule TheBreakGoesWhereThePageFits {
+    when: ABreakpointIsCosted(it)
+
+    ensures:
+        -- The cheapest break is remembered; an equal cost prefers the later
+        -- break, because the comparison is <= (tex.web:19575).
+        ThePageEndsAtTheCheapestBreak(it)
+}
+
+rule AFiredPageIsPackedToTheGoal {
+    when: ThePageIsFired(it)
+
+    ensures:
+        -- vpackage gives the page the height of the page goal and the max
+        -- depth as its depth limit (tex.web:19660).
+        ThePageBoxIsAsTallAsTheGoal(it)
+}
+
+rule TheFiringNodeIsNotOnThePage {
+    when: ThePageIsFired(it)
+
+    ensures:
+        -- The node that asked for the page was never linked into it, so it
+        -- is neither on the page nor measured by it.  TeX leaves it at the
+        -- head of the contribution list, where the page builder drops it as
+        -- a glue or a penalty above an empty page (tex.web:19738).
+        TheBreakNodeLeavesThePage(it)
+        TheBreakNodeHeadsTheContributions(it)
+}
+
+rule ABoxLinkedBeforeThePageIsBuiltIsNotOnIt {
+    when: ThePageFiresAtTheGlueAboveABox(it)
+
+    ensures:
+        -- box_end links the interline glue and the box into the list before
+        -- it calls build_page (tex.web:20896), so the box is already on the
+        -- contribution list when the glue fires the page.  It therefore
+        -- belongs to the next page, behind the material the page left over,
+        -- and not to the output routine's nest.
+        TheBoxWaitsOnTheContributionList(it)
+        TheRoutineNestStaysEmpty(it)
+}
+
+rule TheRemainderStartsTheNextPage {
+    when: ThePageIsFired(it)
+
+    ensures:
+        -- Everything after the break is contributed again, to the new page;
+        -- the break node itself is a glue or a penalty and is discarded at
+        -- the top of an empty page.
+        TheNodesAfterTheBreakAreMeasuredAgain(it)
+}
+
+rule AFiredPageGoesToBox255 {
+    when: ThePageIsFired(it)
+
+    ensures:
+        -- The packed page waits in \box255, and only \shipout moves it to
+        -- the shipped list (tex.web:19724).
+        ThePageIsInBox255(it)
+        TheRoutineShipsIt(it)
+}
+
+rule ANonVoidBox255IsDiscardedBeforeOutput {
+    when: ThePageIsFired(it)
+
+    requires:
+        Box255IsNotVoid(it)
+
+    ensures:
+        -- <Ensure that box 255 is empty before output> (tex.web:19772):
+        -- a page is about to be stored in \box255, so whatever was left
+        -- there is reported and discarded rather than shipped twice.
+        TheOldBox255IsReported(it)
+        TheOldBox255IsDiscarded(it)
+}
+
+rule AnOutputRoutineMustEmptyBox255 {
+    when: TheOutputRoutineEnds(it)
+
+    requires:
+        Box255IsNotVoid(it)
+
+    ensures:
+        -- <Ensure that box 255 is empty after output> (tex.web:19966):
+        -- the routine was supposed to ship \box255.  After the routine's
+        -- group is unsaved, anything left is reported and discarded.
+        TheLeftoverBox255IsReported(it)
+        TheLeftoverBox255IsDiscarded(it)
+}
+
+rule TheOutputPenaltySaysWhyThePageFired {
+    when: ThePageIsFired(it)
+
+    ensures:
+        -- \outputpenalty is the penalty of the break node; a break at a
+        -- glue has no penalty, and TeX reports 10000 for it
+        -- (tex.web:19737).
+        TheOutputPenaltyIsTheBreakPenalty(it)
+}
+
+rule TheOutputRoutineRunsInAGroup {
+    when: TheOutputRoutineRuns(it)
+
+    ensures:
+        -- The routine is stored enclosed in braces, so an assignment it
+        -- makes without \global is undone when it ends (tex.web:22959).
+        TheRoutinesAssignmentsAreLocal(it)
+}
+
+rule ADeadCycleIsCounted {
+    when: TheOutputRoutineRuns(it)
+
+    ensures:
+        -- \deadcycles counts the routines that have run since the last
+        -- \shipout, and it is raised before the routine runs, so the
+        -- routine reads its own cycle (tex.web:19925).
+        TheCountIsOneMoreThanBefore(it)
+}
+
+rule AShippedPageClearsTheDeadCycles {
+    when: APageIsShipped(it)
+
+    ensures:
+        -- ship_out sets \deadcycles to zero (tex.web:1283).
+        TheCountIsZero(it)
+}
+
+rule AShippedPageRecordsTheCounts {
+    when: APageIsShipped(it)
+
+    ensures:
+        -- ship_out copies \count0 through \count9 into the page as they are
+        -- at that moment, so an output routine that sets \count0 before
+        -- shipping gives each page its own number, and a later assignment
+        -- does not change a page already shipped (tex.web:12650).
+        ThePageKeepsTheCountsItHadWhenShipped(it)
+}
+
+rule TooManyDeadCyclesShipThePage {
+    when: TheCountReachesMaxDeadCycles(it)
+
+    ensures:
+        -- TeX reports "Output loop---N consecutive dead cycles", does not
+        -- run the routine, and ships \box255 itself (tex.web:19915).
+        TheRoutineIsNotRun(it)
+        ThePageIsShipped(it)
+}
+
+rule TheRemainderWaitsForTheRoutine {
+    when: ThePageIsFired(it)
+
+    ensures:
+        -- The tail of the page goes back to the contribution list and is
+        -- contributed again only after the routine ends, so what the
+        -- routine itself contributes comes first (tex.web:19937).  The
+        -- break node cannot fire again, so its penalty becomes 10000
+        -- (tex.web:19740).
+        TheRemainderIsContributedAfterTheRoutine(it)
+        TheBreakNodeCannotFireAgain(it)
+}
+
+rule TheRoutineRunsAboveTheParagraphItFiresAt {
+    when: ThePageIsFired(it)
+
+    ensures:
+        -- A page can fire at the \parskip that starts a paragraph, because
+        -- that glue is a breakpoint.  TeX appends the glue with
+        -- `tail_append` and builds the page only after the paragraph has a
+        -- nest of its own (tex.web:21120, 21128), so the routine runs in
+        -- internal vertical mode.  Driving the page builder from the append
+        -- would leave the routine's nest *below* the paragraph: the
+        -- routine's own \par would end the document's paragraph and leave
+        -- an empty line at the top of the next page.
+        TheRoutineStartsInInternalVerticalMode(it)
+}
+
+rule TheLastPageIsShippedAtEnd {
+    when: TheRunEnds(it)
+
+    ensures:
+        -- \end waits until the page and the current list are empty and the
+        -- last output was not a dead cycle.  When something is left it
+        -- appends \hbox to \hsize{}, \vfill and \penalty-1073741824,
+        -- builds the page, and tries again, so a document that never says
+        -- \eject still ships its last page (tex.web:20486).
+        --
+        -- The penalty is `-@'10000000000`, not `-10000`: it is below
+        -- LaTeX's `-\@MM`, so an output routine can hold the last page
+        -- instead of shipping it, which is how a document with nothing on
+        -- the page produces no page at all.
+        TheRemainingPageIsShipped(it)
+        AnEmptyPageIsNotShipped(it)
+}
+
+rule TheDeadCyclesAreNotRestoredByAGroup {
+    when: GroupEnded(it)
+
+    requires:
+        TheDeadCyclesWereSetInThisGroup(it)
+
+    ensures:
+        -- \deadcycles and \insertpenalties are not kept in the table of
+        -- equivalents: set_page_int writes the program's own variables
+        -- (tex.web:23259), so the group that the output routine runs in
+        -- (tex.web:19926) cannot undo the reset.  Without that, a routine
+        -- that holds a page would loop until \maxdeadcycles.
+        TheDeadCyclesAreTheValueThatWasSet(it)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- P1. What contributes.  Only a node appended to the outermost vertical list
+--     is a contribution: a \vbox's contents are packed by prelum-box, and a
+--     paragraph's lines reach the page one box at a time.  Glue, kerns,
+--     penalties, boxes and rules are the node kinds the page builder knows.
+--
+-- P2. The arithmetic.  A box or rule adds the depth already on the page and
+--     then its own height, and leaves its depth behind.  A glue or kern adds
+--     the depth and its width and resets the depth to zero.  A penalty has no
+--     size; it only matters to the breaker.
+--
+-- P3. The waiting glue.  TeX does not measure a glue that follows a box
+--     immediately, because that glue is where the page could break.  The
+--     glue stays in the page's list, unmeasured, until the next box arrives;
+--     then it is measured first, followed by the box.  This is why
+--     \pagetotal lags after a \vskip.  Only the first of a run of glues is a
+--     breakpoint: a glue that follows glue, a kern or a penalty adds to the
+--     break that is already there (tex.web:19496).  Before a box has started
+--     the page there is no break at all, so glue and kerns that arrive while
+--     the page holds only insertions are recycled (tex.web:19495).  The
+--     \topskip glue is the exception: TeX puts it back on the contribution
+--     list ahead of the box, so it is costed before it is measured, and when
+--     insertions or marks are already on the page it is a breakpoint
+--     (tex.web:19509).
+--
+-- P4. The clamp.  \maxdepth is checked after every box: a deeper box moves
+--     the difference into \pagetotal and leaves \pagedepth at the limit.
+--     Both \vsize and \maxdepth are frozen when the page starts, so changing
+--     them mid-page affects the next page.
+--
+-- P5. The hand-over.  A fired page is packed at \pagegoal and put in
+--     \box255, the penalty of the break becomes \outputpenalty, and the
+--     \output list runs.  With no \output the default routine ships the
+--     page at once.  \shipout ships a box and sets \deadcycles to zero;
+--     every routine that runs without one raises the count, and when it
+--     reaches \maxdeadcycles TeX stops calling the routine and ships
+--     \box255 itself.  The routine is stored with braces around it, so the
+--     assignments it makes to the table of equivalents are local; the page
+--     quantities \deadcycles, \insertpenalties and \interactionmode are
+--     program variables and survive the group.  What the routine
+--     contributes to the page comes before the remainder of the page it
+--     handled.
+--
+-- P6. What is not here.  Insertions, marks, \vsplit and \insertpenalties are
+--     the next slice.  The routine has a nest and a group of its own, so
+--     what it builds and does not ship is contributed to the next page
+--     rather than thrown away.

@@ -1,0 +1,104 @@
+-- allium: 3
+-- Prelum L1 — the current font.
+--
+-- Reference: cur_font_loc (tex.web:4745), set_font (tex.web:22815) and
+-- scan_font_ident's def_font case (tex.web:11233).
+--
+-- cur_font is the font a font identifier selects.  It is one eqtb slot, not a
+-- register: executing \a after \font\a=cmr10 makes the font current, and the
+-- slot holds the font number, so \the\font inserts \a.
+--
+-- Not modelled here, and specified in prose instead:
+--   * the em and ex units, which read \fontdimen 6 and 5 of the current font;
+--   * text set in the current font, which needs boxes.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule EveryRunStartsWithTheNullFont {
+    when: InterpreterCreated(it)
+
+    requires:
+        true
+
+    ensures:
+        -- tex.web:4832: cur_font:=null_font.
+        CurrentFont(it) = 0
+}
+
+rule AFontIdentifierSelectsTheFont {
+    when: AFontWasSelected(it, font)
+
+    requires:
+        TheIdentifierNamesAFont(it, font)
+
+    ensures:
+        -- set_font: define(cur_font_loc, data, cur_chr) (tex.web:22815).
+        CurrentFont(it) = font
+}
+
+rule TheCurrentFontIsAFontWhereAFontIsExpected {
+    when: AFontWasRead(it)
+
+    requires:
+        true
+
+    ensures:
+        -- scan_font_ident reads def_font as cur_font, so \fontdimen2\font and
+        -- \the\font both see the selected font.
+        TheCurrentFontIsUsed(it)
+}
+
+rule AGroupRestoresTheCurrentFont {
+    when: GroupEnded(it)
+
+    requires:
+        AFontWasSelectedInThisGroup(it)
+
+    ensures:
+        -- cur_font_loc is an ordinary eqtb entry, so the save stack restores
+        -- it.
+        CurrentFont(it) = CurrentFontBefore(it)
+}
+
+rule FontnameNamesTheFont {
+    when: AFontnameWasRead(it, font)
+
+    ensures:
+        -- \fontname is a convert (tex.web:9236): it prints the name the font
+        -- was loaded under, as characters with catcode 12 (tex.web:9283).
+        TheNameIsTheFontsName(it)
+}
+
+rule AFontUsedAtAnotherSizeSaysSo {
+    when: AFontnameWasRead(it, font)
+
+    requires:
+        TheFontIsUsedAtAnotherSize(it)
+
+    ensures:
+        -- `print(font_name[cur_val]); if font_size[cur_val]<>font_dsize[cur_val]
+        -- then print(" at "); print_scaled(...)` (tex.web:9283), so a font
+        -- loaded at a size other than its design size says which one.
+        TheNameCarriesTheSize(it)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- C1. What a font identifier does.  It is not expandable and it produces no
+--     token: main_control dispatches on the meaning and writes the slot.
+--     Because set_font is in @<Assignments@>, \afterassignment fires after
+--     it, even though nothing is scanned.
+--
+-- C2. Reading it.  \the\font is ident_val: it inserts the identifier of the
+--     current font, which is the one \font defined, and \showthe prints it.
+--     Before any \font that is \nullfont.
+--
+-- C3. Where it is read.  \fontdimen, \hyphenchar and \skewchar scan a font
+--     identifier, and scan_font_ident accepts \font itself, so
+--     \fontdimen2\font is the second parameter of the current font.  So does
+--     \textfont2, which reads its slot; the current font and the math tables
+--     are separate.

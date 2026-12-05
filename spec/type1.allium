@@ -1,0 +1,171 @@
+-- allium: 3
+-- Prelum L2 — Type1 font programs: the container, the two decryptions, the pen.
+--
+-- Reference: the Type1 Font Format (Adobe, 1990), the `eexec` and `CharStrings`
+-- sections, and the charstring operators of Appendix B.  `docs/07-spec.md` 5.2
+-- says fonts are vector-only, so the outlines have to come from somewhere: the
+-- TFM has metrics and nothing else, and the shapes are in the font program.
+--
+-- A Type1 file has two layers of encryption, and both are the same cipher with
+-- a different key: the `eexec` section with 55665 and four random bytes, each
+-- charstring with 4330 and `lenIV` random bytes.  The key is not a secret; the
+-- encryption is a speed bump, and reproducing it exactly is what makes a file
+-- readable at all.
+--
+-- The interpreter is a stack machine.  Numbers are pushed, operators pop them,
+-- and every coordinate is relative to the current point except the ones that
+-- set it.  Subroutines share the stack, so an argument can be left for a
+-- subroutine to consume.
+--
+-- Not modelled: `seac` (a glyph built from two others, which needs
+-- StandardEncoding), and `callothersubr`, which needs the font's own
+-- PostScript procedures.  Both are errors rather than wrong shapes.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule TheClearTextGivesTheEncoding {
+    when: AFontProgramIsRead(it, program)
+
+    ensures:
+        -- The `/Encoding` array maps a character code to a glyph name, and the
+        -- name is what the charstrings are keyed by.  A code the array does
+        -- not name has no glyph, which is not an error.
+        TheCodeIsMappedToAName(it, program)
+        ACodeWithoutANameHasNoGlyph(it, program)
+}
+
+rule TheNameSaysWhatTheCharacterIs {
+    when: ACodeIsRead(it, code)
+
+    ensures:
+        -- The name is what the code means, and it is not the code: 0x22 is
+        -- `quotedblright`, a right quote and not a straight one, and 0x0C is
+        -- `fi`, which is one character rather than two letters.
+        TheNameGivesTheCharacter(it, code)
+}
+
+rule TheEncryptedSectionIsDecrypted {
+    when: AProgramIsDecrypted(it, program)
+
+    ensures:
+        -- The plaintext byte is the ciphertext XORed with the high byte of the
+        -- register, and the register advances with the ciphertext.  The first
+        -- four bytes are padding and are dropped.
+        ThePlainTextFollowsTheRegister(it, program)
+        ThePaddingIsDropped(it, program)
+}
+
+rule ACharstringIsDecryptedSeparately {
+    when: ACharstringIsRead(it, charstring)
+
+    ensures:
+        -- The charstring has its own key and its own `lenIV` padding, and the
+        -- program starts after it.
+        TheCharstringHasItsOwnKey(it, charstring)
+}
+
+rule TheStackHoldsTheOperands {
+    when: AnOperatorIsExecuted(it, op)
+
+    ensures:
+        -- The operands are pushed in the order they are written and the
+        -- operator takes them in that order: the first operand is the first
+        -- thing it reads.
+        TheOperandsAreTakenInOrder(it, op)
+}
+
+rule CoordinatesAreRelative {
+    when: AnOperatorMovesThePen(it, op)
+
+    ensures:
+        -- Every movement is relative to the current point, and a curve's
+        -- second control point is relative to the first, so a glyph can be
+        -- translated without touching its program.
+        ThePenMovesFromWhereItIs(it, op)
+}
+
+rule ASubroutineSharesTheStack {
+    when: ASubroutineIsCalled(it, subr)
+
+    ensures:
+        -- The index is biased by how many subroutines there are, the operands
+        -- the caller left on the stack are visible, and `return` only ends the
+        -- subroutine.
+        TheIndexIsBiased(it, subr)
+        TheCallerOperandsAreVisible(it, subr)
+}
+
+rule TheAdvanceComesFromHsbw {
+    when: AGlyphIsDrawn(it, glyph)
+
+    ensures:
+        -- `hsbw` (or `sbw`) declares the advance, which is the only width the
+        -- font program states; the layout still takes its widths from the TFM.
+        TheAdvanceIsTheOneHsbwDeclares(it, glyph)
+}
+
+rule AUnitIsScaledByTheFontMatrix {
+    when: AGlyphIsScaled(it, glyph, size)
+
+    ensures:
+        -- One font unit is `FontMatrix[0]` of an em, so a coordinate becomes
+        -- `units * size * num / den` scaled points, rounded to the nearest.
+        TheCoordinateIsAUnitTimesTheMatrix(it, glyph)
+}
+
+rule AnUnsupportedOperatorIsAnError {
+    when: AnUnsupportedOperatorIsExecuted(it, op)
+
+    ensures:
+        -- A glyph that cannot be drawn is reported, never drawn as something
+        -- else: a missing shape is a bug the caller can see.
+        TheInterpreterFails(it, op)
+}
+
+rule ADivisionIsTruncated {
+    when: ADivisionIsExecuted(it, numerator, denominator)
+
+    ensures:
+        -- `div` is how a width that is not an integer number of units is
+        -- written, and it truncates towards zero.
+        TheQuotientIsTheIntegerPart(it, numerator, denominator)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- P1. The container.  A PFB file is a sequence of segments: type 1 is clear
+--     text, type 2 is the `eexec` section, type 3 ends the file.  A PFA file is
+--     all clear text and its `eexec` section is hex.  The clear text holds the
+--     `FontMatrix` and the `Encoding`; the encrypted section holds `Subrs` and
+--     `CharStrings`.
+--
+-- P2. The framing.  Inside the encrypted section a blob is introduced by a
+--     length and the word `RD` (or `-|`), followed by one white-space byte and
+--     then that many bytes; `NP` and `ND` close the entry.  The length counts
+--     the encrypted bytes, padding included.
+--
+-- P3. The operators.  Stems and dot sections do not move the pen.  `hsbw`,
+--     `sbw` and `setcurrentpoint` set it; `rmoveto`, `hmoveto` and `vmoveto`
+--     start a subpath; `rlineto`, `hlineto`, `vlineto`, `rrcurveto`,
+--     `rcurveline`, `rlinecurve`, `vvcurveto`, `hhcurveto`, `vhcurveto` and
+--     `hvcurveto` draw; `closepath` closes; `flex` and `flex1` are two curves
+--     and a hint; `div` is a number.  `callsubr` recurses, bounded so a cycle
+--     cannot run for ever.
+--
+-- P4. The subroutines.  Type 1 indexes them directly: there is no bias, which
+--     is a Type 2 rule.  The operands of a call are the ones on top of the
+--     stack, so a subroutine sees what its caller left underneath.
+--
+-- P5. Hint replacement.  A glyph that needs a hinted point writes
+--     `nargs 3 callothersubr pop callsubr`, and the subroutine called answers
+--     with the number of the subroutine to run.  The operands travel through
+--     the PostScript stack, which is a second stack: `callothersubr` moves
+--     them there and `pop` brings results back.  Nothing about this changes
+--     the outline when nothing is being hinted, so it is modelled as the
+--     bookkeeping it is: the answer of OtherSubr 3 is 3, and OtherSubrs 0, 1
+--     and 2 draw nothing here because a flex is also spelled as the flex
+--     operator, which is implemented.

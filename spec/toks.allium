@@ -1,0 +1,141 @@
+-- allium: 3
+-- Prelum L1 — token registers.
+--
+-- Reference: toks_register (tex.web:22945), read_toks (tex.web:22920),
+-- @<If the right-hand side is a token parameter or token register@>
+-- (tex.web:22967), toks_def_code (tex.web:22921), scan_toks (tex.web:12196)
+-- and the tok_val case of the_toks (tex.web:9179).
+--
+-- Why it exists: \toks is the first register whose value is not a number.
+-- It is what a macro package uses to hold a token list and put it back later
+-- — \toksdef\t\z0, \t={...}, \the\t — and trip.tex needs it at line 29.  The
+-- list lives in a register file indexed by number, not in the meaning, which
+-- is what makes two aliases of one register see the same list.
+--
+-- \the is the only reader.  Used as a command, \toks<n> is an assignment,
+-- never a value, which is why \count0=\toks0 is a missing number rather than
+-- the length of the list.
+--
+-- Not modelled here, and specified in prose instead:
+--   * the reference counting TeX uses so that \toks0=\toks1 shares one list;
+--     here the list is copied, which is indistinguishable through the
+--     language;
+--   * \everypar, \output and the other assign_toks parameters, which need
+--     the paragraph builder and the page builder;
+--   * \the\toks used inside \xdef, which works through the expander and is
+--     specified in spec/expand.allium.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule ToksAssignmentTakesEffect {
+    when: ToksAssigned(it, i, list)
+
+    requires:
+        true
+
+    ensures:
+        -- \toks0={ab} makes \the\toks0 insert a and b, and \showthe\toks0
+        -- print them.
+        ToksValue(it, i) = list
+}
+
+rule ToksRegisterCopiesAnother {
+    when: ToksAssigned(it, i, list)
+
+    requires:
+        TheValueWasATokenRegister(it, j)
+
+    ensures:
+        -- \toks1=\toks0 copies the list, so changing \toks0 afterwards does
+        -- not change \toks1.
+        ToksValue(it, i) = ToksValue(it, j)
+}
+
+rule ToksDefAliasesARegister {
+    when: ToksDefined(it, cs, i)
+
+    requires:
+        true
+
+    ensures:
+        -- \toksdef\t=3 makes \t the same register as \toks3, and \show\t
+        -- prints \toks3.
+        MeaningOf(it, cs) = toks_register(i)
+}
+
+rule EmptyToksListIsNothing {
+    when: ToksAssigned(it, i, list)
+
+    requires:
+        TheListIsEmpty(it)
+
+    ensures:
+        -- \toks0={} stores an undefined list (tex.web:22958); \the inserts
+        -- nothing and \showthe prints nothing at all.
+        ToksValue(it, i) = []
+}
+
+rule ToksAssignmentIsLocal {
+    when: GroupEnded(it)
+
+    requires:
+        AToksWasAssignedInThisGroup(it, i)
+
+    ensures:
+        -- The list is on the save stack like every other assignment.
+        ToksValue(it, i) = ToksValueBeforeTheGroup(it, i)
+}
+
+rule ToksCannotBeReadAsANumber {
+    when: IntegerScanned(it)
+
+    requires:
+        TheOperandWasATokenRegister(it)
+
+    ensures:
+        -- "Missing number, treated as zero" (tex.web:8366): a token list has
+        -- no numeric value, so the scan yields 0 and the token is put back.
+        Reported(it, "Missing number")
+        TheIntegerValue(it) = 0
+}
+
+rule MissingBraceIsReported {
+    when: ToksAssigned(it, i, list)
+
+    requires:
+        TheValueWasNotBracedAndNotARegister(it)
+
+    ensures:
+        -- "Missing { inserted".  TeX then scans on to the matching }, which
+        -- after a stray \toks0=x means the end of the file; this engine takes
+        -- the one token instead, so the run survives the typo.
+        Reported(it, "Missing { inserted")
+        ToksValue(it, i) = TheSingleToken(it)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- T1. The register file.  TeX keeps 256 token lists in the eqtb, at
+--     toks_base..toks_base+255 (tex.web:4742).  A \toksdef alias stores the
+--     index, so two aliases of one register see one list.  Storing the list
+--     in the meaning instead would make \toks1=\toks0 a copy at the wrong
+--     moment and \ifx of two aliases false.
+--
+-- T2. Undefined and empty.  \toks0={} stores a null list, not an empty one,
+--     and both read as nothing.  Nothing in the language can tell them
+--     apart, so one empty Vec is the whole representation.
+--
+-- T3. The missing-brace path.  TeX reports "Missing { inserted" and then
+--     scans to the matching } as if the brace had been there; at the end of
+--     the file that is "File ended while scanning text of \toks" and a fatal
+--     error.  This engine reports the same error and takes the single token,
+--     so a typo costs one token instead of the rest of the document.  The
+--     divergence is deliberate and only reachable through an error.
+--
+-- T4. No arithmetic.  \advance and \multiply need numbers; a token register
+--     is never one.  \the\toks0 is the only reader, and it inserts the list
+--     into the input, where the main loop reads it again.

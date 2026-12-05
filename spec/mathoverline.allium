@@ -1,0 +1,62 @@
+-- allium: 3
+-- Prelum L3 — `\overline` and `\underline`.
+--
+-- Reference: `make_over` (tex.web:14434), `make_under` (tex.web:14442),
+-- `overbar` (tex.web:13884) and the two noad types (tex.web:13540).
+--
+-- Both commands put a rule against a side of their body.  The rule is one
+-- default rule thickness; `\overline` keeps three thicknesses of clearance
+-- under it, and `\underline` three above it.  The body is a math list, so
+-- the result is a nucleus like a radical's.
+--
+-- Not modelled: the accents of `\hat`, `\bar` and the rest, which are
+-- `\mathaccent` and need the skew of the accented character.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule AnOverlinePutsARuleOverTheBody {
+    when: AnOverlineIsSet(it, body, style)
+
+    ensures:
+        -- The body is set in the cramped style, then a kern of one
+        -- thickness, a rule of one thickness and a kern of three
+        -- thicknesses go above it, and the whole is a vlist
+        -- (tex.web:13884).
+        TheRuleStandsOverTheBody(it)
+}
+
+rule AnUnderlinePutsARuleUnderTheBody {
+    when: AnUnderlineIsSet(it, body, style)
+
+    ensures:
+        -- The vlist is the body, a kern of three thicknesses and a rule of
+        -- one; its height stays the body's and its depth is what the rule
+        -- and the kern add below it (tex.web:14442).
+        TheRuleStandsUnderTheBody(it)
+}
+
+rule AnOverlineIsReadAsANucleus {
+    when: AnOverlineIsRead(it, command)
+
+    ensures:
+        -- `\overline` and `\underline` take one field and make an ordinary
+        -- atom whose nucleus is that list, so the pair takes part in the
+        -- spacing table as one atom, exactly as a radical does.
+        TheBodyBecomesTheNucleus(it)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- P1. The rule.  Both commands read the rule thickness from the extension
+--     font, so a formula that loaded no extension font draws nothing; the
+--     spacing is still three thicknesses, which are zero in that case.
+--
+-- P2. The depth of an underline.  `make_under` sets the vlist's height to
+--     the body's own height and gives it the rest as depth, so the rule
+--     hangs below the baseline by the body's depth plus the kern plus two
+--     thicknesses: the rule's own thickness is counted on both sides of the
+--     rule, as the vpack height already includes it.

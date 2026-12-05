@@ -1,0 +1,135 @@
+-- allium: 3
+-- Prelum L1 — \noexpand.
+--
+-- Reference: @<Suppress expansion of the next token@> (tex.web:7710), the
+-- \notexpanded: marker (tex.web:7486) and frozen_dont_expand (tex.web:4541).
+--
+-- Why it exists: \noexpand is how a definition stores a control sequence
+-- without expanding it, which is what makes \edef able to build a macro that
+-- calls another one.  trip.tex uses it five times.
+--
+-- Not modelled here, and specified in prose instead:
+--   * the marker's interaction with \outer, which this engine does not
+--     enforce either (N4);
+--   * \noexpand used as an ordinary command, which TeX rejects with
+--     "You can't use \noexpand in ..." (N5).
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule NoexpandSuppressesOneExpansion {
+    when: NoexpandApplied(it, tok)
+
+    requires:
+        TheTokenIsExpandable(tok)
+
+    ensures:
+        -- \def\a{x}\edef\b{\noexpand\a} stores \a, so \show\b
+        -- prints "->\a ." where \edef\b{\a} would print "->x.".
+        TheTokenIsNotExpanded(it)
+}
+
+rule NoexpandMarksOnlyOneToken {
+    when: NoexpandApplied(it, tok)
+
+    requires:
+        MoreTokensFollow(it)
+
+    ensures:
+        -- The marker covers one token: \edef\c{\noexpand\a\a} stores
+        -- "\a x", so the second call still expands.
+        TheFollowingTokenIsExpanded(it)
+}
+
+rule NoexpandOfACharacterChangesNothing {
+    when: NoexpandApplied(it, tok)
+
+    requires:
+        TheTokenIsACharacter(tok)
+
+    ensures:
+        -- A character never expands, so the marker makes no difference:
+        -- \edef\d{\noexpand a} is "->a.".
+        TheCharacterIsInserted(it)
+}
+
+rule NoexpandMarkerSurvivesAPushback {
+    when: NoexpandApplied(it, tok)
+
+    requires:
+        ATokenIsPushedBackAfterTheMarker(it)
+
+    ensures:
+        -- The marker and the token it protects are two separate items in the
+        -- input, so a token pushed back between them comes first:
+        -- \edef\y{\expandafter\ifx\noexpand\a\a T\else F\fi} is F, as in
+        -- pdftex, because \a is pushed back in front of the marker.
+        ThePushedBackTokenComesFirst(it)
+}
+
+rule NoexpandIsNotExpandedByDef {
+    when: DefinitionScanned(it)
+
+    requires:
+        TheBodyContainsNoexpand(it)
+
+    ensures:
+        -- \def stores its body unexpanded, so the primitive itself is
+        -- stored: \def\e{\noexpand\a} is "->\noexpand \a .".
+        TheBodyKeepsThePrimitive(it)
+}
+
+rule NoexpandProtectsAPrimitive {
+    when: NoexpandApplied(it, tok)
+
+    requires:
+        TheTokenIsAPrimitive(tok)
+
+    ensures:
+        -- A primitive is a control sequence too: \edef\f{\noexpand\the}
+        -- stores \the and does not run it, so the body is "->\the .".
+        ThePrimitiveIsNotExecuted(it)
+}
+
+rule NoexpandOfNothingIsHarmless {
+    when: NoexpandApplied(it, tok)
+
+    requires:
+        NoTokenFollows(it)
+
+    ensures:
+        -- At the end of the input there is no token to mark, and the run
+        -- ends normally rather than reporting.
+        NothingHappens(it)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- N1. The marker.  \noexpand reads one token with get_token, backs it up,
+--     and, if it is a control sequence, puts \notexpanded: in front of it
+--     (tex.web:7718).  get_next consumes the marker and returns the token
+--     that follows without looking at its meaning (tex.web:7510).  The
+--     marker is a token in the input, not a flag: this engine has a
+--     Token::DontExpand that the lexer hands out, and a pushback lands in
+--     front of it, which is what the \ifx of expl3's
+--     \__cs_generate_variant:N needs.  Only a control sequence is marked;
+--     a character is put back without a marker (tex.web:7716).
+--
+-- N2. One token.  The marker is consumed by the next get_next, whatever
+--     reads it; a second token is not covered.  next_raw returns the token
+--     with a frozen flag, and next_expanded and next_part hand the token on
+--     unexpanded when it is set.
+--
+-- N3. Characters.  A character token is backed up without a marker, because
+--     there is nothing to suppress.  The result is the character.
+--
+-- N4. \outer.  no_expand clears scanner_status while it reads, so an \outer
+--     macro after \noexpand does not complain.  This engine does not enforce
+--     \outer at all (see spec/expand.allium, Q2).
+--
+-- N5. As a command.  If \noexpand reaches main_control it is not an
+--     assignment: TeX says "You can't use \noexpand in ...".  Here it is a
+--     no-op, because nothing can produce that message yet.

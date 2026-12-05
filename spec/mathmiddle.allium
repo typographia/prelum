@@ -1,0 +1,75 @@
+-- allium: 3
+-- Prelum L3 — `\middle`.
+--
+-- Reference: e-TeX's `middle_noad`, which is sized by the same
+-- `make_left_right` delta as the `\left` and `\right` of its group
+-- (tex.web:15017).  The original TeX has no `\middle`; the parser used to
+-- refuse it.  KaTeX and MathJax accept it, so it belongs to the Markdown
+-- front door.
+--
+-- A middle is not a noad with a class: it does not take part in the
+-- bin-to-ord rewrite, it does not contribute to the maximum height and
+-- depth that sizes the pair, and the spacing table sees only the atoms on
+-- either side of it.  It is a delimiter box put at its written position.
+--
+-- Not modelled: the class e-TeX gives a middle noad in the second pass;
+-- this crate inserts the delimiter without changing the class of the
+-- preceding atom.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule AMiddleIsSizedLikeThePair {
+    when: AMiddleIsSet(it, pair, style)
+
+    ensures:
+        -- The delta comes from the pair's maximum height and depth, with
+        -- \delimiterfactor and \delimitershortfall, and is passed to the
+        -- same `var_delimiter` lookup as the left and right delimiters.
+        TheMiddleMatchesThePair(it)
+}
+
+rule AMiddleStandsWhereItWasWritten {
+    when: AMiddleIsSet(it, pair, style)
+
+    ensures:
+        -- The delimiter is inserted into the body at the position the
+        -- command had, between the atoms that surround it.
+        TheDelimiterIsAtItsPosition(it)
+}
+
+rule AMiddleIsReadAsADelimiter {
+    when: AMiddleIsRead(it, command)
+
+    ensures:
+        -- `\middle` reads a delimiter the way `\left` and `\right` do:
+        -- a character with a \delcode, a control symbol, or a command that
+        -- names one (tex.web:22040).
+        TheCommandNamesTheDelimiter(it)
+}
+
+rule ANullMiddleTakesNoSpace {
+    when: AMiddleIsSet(it, pair, style)
+
+    requires:
+        TheMiddleNamesNoCharacter(it)
+
+    ensures:
+        -- `\middle.` names no character, so the box is a null one as wide
+        -- as \nulldelimiterspace, with nothing drawn (tex.web:13917).
+        TheMiddleIsANullBox(it)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- P1. The size.  The middle and the pair are all sized from the same
+--     numbers, so a formula like `\left| a \middle| b \right|` has three
+--     identical delimiter boxes.  A middle outside a pair is sized by the
+--     list it happens to stand in; TeX would report an error there.
+--
+-- P2. The measurement.  Only atoms contribute to max_h and max_d.  A
+--     middle is recorded while the list is built and the delimiter is
+--     inserted afterwards, once those maxima are known.

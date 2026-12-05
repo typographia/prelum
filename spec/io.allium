@@ -1,0 +1,307 @@
+-- allium: 3
+-- Prelum L1 — the commands that reach outside the token stream.
+--
+-- Reference: \write (tex.web:24847), \input (tex.web:10260), \end
+-- (tex.web:20490), and the file-opening code in start_input (tex.web:10390).
+--
+-- Three primitives leave the token stream and come back with something TeX
+-- did not have before: \write puts characters on a stream, \input replaces
+-- the current file with another one, and \end stops the run.  They are
+-- together because they are the only commands whose effect is on the world
+-- outside the interpreter, and because a plain format needs all three: plain
+-- \input's hyphen.tex, writes its banner with \immediate\write, and ends
+-- with \bye, which is \end.
+--
+-- Not modelled here, and specified in prose instead:
+--   * \openout and \closeout, so there is no stream but the transcript;
+--   * the terminal, which needs a keyboard: a \read of a number that is not
+--     a stream would read it, and TeX makes that a fatal error in the nonstop
+--     modes (tex.web:9520), which is what this engine does.
+--
+-- \openin, \closein, \read and \ifeof are modelled: the driver hands the
+-- interpreter a file when it is opened, and the read stream then behaves as
+-- TeX's does, so a format can loop over a file and stop at \ifeof.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule AWritePrintsALine {
+    when: AWriteIsExecuted(it)
+
+    requires:
+        true
+
+    ensures:
+        -- print_ln follows the text (tex.web:24847), so the line stands on its
+        -- own even when a \message left the terminal mid-line.
+        TheTextAndANewlineAreOnTheTranscript(it)
+}
+
+rule AWriteExpandsItsTokens {
+    when: AWriteIsExecuted(it)
+
+    requires:
+        TheTokenListHoldsAMacro(it)
+
+    ensures:
+        -- The tokens are expanded before they are written, so \write prints
+        -- the expansion, not the macro's name.
+        TheExpandedTextIsOnTheTranscript(it)
+}
+
+rule AWriteWithoutImmediateIsDeferred {
+    when: AWriteIsExecuted(it)
+
+    requires:
+        TheWriteWasNotImmediate(it)
+
+    ensures:
+        -- TeX stores the tokens in a whatsit and writes them when the page
+        -- ships (tex.web:24847).  Nothing is on the transcript yet, and the
+        -- listing shows the node: print_write_whatsit prints a * for stream
+        -- 16, the log and the terminal (tex.web:24728).
+        TheTextIsNotOnTheTranscriptYet(it)
+        TheWhatsitIsInTheList(it)
+}
+
+rule ADeferredWriteExpandsWhenThePageShips {
+    when: AWriteIsExecuted(it)
+
+    requires:
+        TheWriteWasNotImmediate(it)
+
+    ensures:
+        -- The list is scanned unexpanded (tex.web:24705) and expanded by
+        -- write_out when the page ships (tex.web:24883), so a macro means
+        -- what it means then, not what it meant beside the \write.  LaTeX
+        -- counts on this: at shipout it sets \protect to \noexpand, and a
+        -- \protected@write's `\protect\foo' must keep \foo's name.
+        TheTextIsExpandedAtShipout(it)
+}
+
+rule AnOpenStreamIsAFile {
+    when: AStreamIsOpened(it, stream)
+
+    ensures:
+        -- \openout<number>=<name> makes a stream a file, and a name with no
+        -- extension gets .tex (tex.web:24930).
+        TheStreamIsAFile(it, stream)
+        TheNameGetsItsExtension(it, stream)
+}
+
+rule AWriteGoesToItsStream {
+    when: AWriteIsExecuted(it)
+
+    requires:
+        TheStreamIsOpen(it)
+
+    ensures:
+        -- The expanded text goes to the stream's file, not to the
+        -- transcript, and the transcript keeps what 16 and up were given.
+        TheTextIsInTheFile(it)
+        TheTranscriptIsUnchanged(it)
+}
+
+rule AClosedStreamIsAFileNoMore {
+    when: AStreamIsClosed(it, stream)
+
+    ensures:
+        -- \closeout writes the file and frees the number; a later \write
+        -- to it is the terminal, and TeX says nothing about it: write_out
+        -- only asks whether the stream is open (tex.web:24852).
+        TheFileIsWritten(it, stream)
+        AWriteToAClosedStreamGoesToTheTerminal(it, stream)
+}
+
+rule AStreamNumberMustBeAStream {
+    when: AStreamIsOpened(it, stream)
+
+    requires:
+        TheNumberIsNotAStream(it)
+
+    ensures:
+        -- Only 0 to 15 name a file.  TeX reports the number and changes it to
+        -- zero (tex.web:8643), and then reads the name as usual, so
+        -- \openout-'78terminal opens stream 0 on "8terminal" instead of
+        -- leaving the word to be typeset.
+        TheNumberIsReported(it)
+        TheNumberBecomesZero(it)
+        TheNameIsStillRead(it)
+}
+
+rule AWriteStreamNumberIsNeverWrong {
+    when: AWriteIsExecuted(it)
+
+    requires:
+        TheNumberIsNotAStream(it)
+
+    ensures:
+        -- \write, \closeout and \closein have no bad number: below zero is
+        -- 17 and above 15 is 16, the log and the terminal (tex.web:24685).
+        TheNumberIsAPseudoStream(it)
+        NothingIsReported(it)
+}
+
+rule InputRunsAFile {
+    when: InputIsExecuted(it)
+
+    requires:
+        TheFileExists(it)
+
+    ensures:
+        -- start_input pushes the file's characters as a new source, so the
+        -- file runs before the rest of the current one.
+        TheFileRunsBeforeTheRestOfTheSource(it)
+}
+
+rule InputReadsTheNameUpToASpace {
+    when: InputIsExecuted(it)
+
+    requires:
+        true
+
+    ensures:
+        -- The name is the characters up to a space, and the space ends it
+        -- without being part of it (tex.web:10260).
+        TheNameIsTheCharactersBeforeTheSpace(it)
+}
+
+rule AMissingFileIsReported {
+    when: InputIsExecuted(it)
+
+    requires:
+        TheFileDoesNotExist(it)
+
+    ensures:
+        -- "I can't find file 'x'" (tex.web:10430), and the run goes on: TeX
+        -- asks the terminal for another name, this engine reports and skips.
+        Reported(it, "I can't find file")
+        TheRestOfTheSourceStillRuns(it)
+}
+
+rule EndinputEndsTheFile {
+    when: EndinputIsExecuted(it)
+
+    ensures:
+        -- \endinput sets force_eof, which is looked at when the next line is
+        -- wanted: the rest of the line it stands on still runs, and the file
+        -- ends where its next line would have begun (tex.web:7557).
+        TheRestOfTheLineIsRead(it)
+        TheFileEndsAtTheNextLine(it)
+}
+
+rule AnErrorMessageIsPrinted {
+    when: AnErrorMessageIsGiven(it)
+
+    requires:
+        true
+
+    ensures:
+        -- The text is expanded, printed after a `!` on a line of its own,
+        -- and the help in \errhelp follows it (tex.web:1315).
+        TheMessageIsOnTheTranscript(it)
+        TheHelpFollowsTheMessage(it)
+}
+
+rule EndStopsTheRun {
+    when: EndIsExecuted(it)
+
+    requires:
+        true
+
+    ensures:
+        -- \end ends the job (tex.web:20490); no token after it is read.
+        NoFurtherTokensAreRead(it)
+}
+
+
+rule ALineEndsAtACarriageReturnToo {
+    when: ALineIsRead(it, stream)
+
+    requires:
+        TheFileUsesCarriageReturnsForItsLineEnds(stream)
+
+    ensures:
+        -- A line ends at CR, LF, CRLF or LFCR alike (input_ln, tex.web:948).
+        -- The manual's EPS images carry classic-Mac line ends -- CR and no
+        -- LF -- and a reader that broke at LF only gave \read the whole
+        -- file as one line, so the `%%BoundingBox:` at the start of one was
+        -- never seen.
+        TheLineIsStoredUnexpanded(it, stream)
+        TheNextLineIsStillThere(it, stream)
+}
+
+rule AFileIsReadALineAtATime {
+    when: ALineIsRead(it, stream)
+
+    requires:
+        TheStreamIsOpen(it, stream)
+
+    ensures:
+        -- \read<number> to<cs> takes one line of the file and stores its
+        -- tokens in the control sequence without expanding them, leaving the
+        -- rest of the file for the next \read (tex.web:12340).  The endline
+        -- character becomes a space token, as it does in any file, so a line
+        -- "abc" gives the tokens a b c and a space.
+        TheLineIsStoredUnexpanded(it, stream)
+        TheNextLineIsStillThere(it, stream)
+        -- At the end of the file the control sequence is made empty and
+        -- \ifeof is true, so a loop can stop on it.
+        TheEndOfTheFileEmptiesTheControlSequence(it, stream)
+}
+
+rule AReadLineTakesTheLineLiterally {
+    when: ALineIsRead(it, stream)
+
+    requires:
+        TheReadIsAReadLine(it)
+
+    ensures:
+        -- `\readline` is `\read` with `chr_code=1` (pdftex.web:31850): every
+        -- character of the line is stored as it stands, spaces as spaces and
+        -- everything else as category 12, and the endline character is part
+        -- of the result.  Nothing is tokenized, so a comment is just text and
+        -- a brace is just a character (pdftex.web:38609).
+        TheLineIsStoredAsCharacters(it, stream)
+        TheEndlineCharacterIsPartOfTheLine(it, stream)
+        TheNextLineIsStillThere(it, stream)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- I1. The stream.  \write takes a stream number and then a token list
+--     (scan_toks, so the braces are required).  Streams 0 to 15 are files,
+--     which \openout gives a name and \closeout takes away; a number below
+--     zero, and 16 and up, are the log and the terminal, which this engine
+--     has as one transcript.  A write to a file that is not open is the
+--     terminal too, and is not reported: write_out falls through to
+--     print_ln when write_open is false (tex.web:24852).
+--
+-- I1a. The file.  The interpreter holds a stream's text until the stream
+--     closes and then hands the whole file to the host's FileSink, so the
+--     engine never touches the file system and a test can read back exactly
+--     what was written.  \end and \dump close every stream.
+--
+-- I2. \immediate.  The primitive sets a flag that the next command consumes
+--     (tex.web:24847).  \write and \openout both look at it, but only
+--     \write reports that it could not defer: the text of an \openout is
+--     held until the stream closes anyway, so opening now loses nothing.
+--
+-- I3. The name.  scan_file_name reads characters until a space, expanding
+--     macros as it goes (tex.web:10260), so `\openout10=tr\romannumeral1
+--     \gobble\newcs pos` names "tripos": the numeral is expanded and the
+--     gobble runs.  A quoted name is not modelled; the characters are taken
+--     as they come and the first token that is not a character is backed up.
+--
+-- I4. The extension.  TeX adds .tex when the name has no extension
+--     (tex.web:10390).  For reading that is the file source's job: the CLI's
+--     source adds it and searches the directories it was given.  For
+--     \openout it is the interpreter's, because there is no sink-side name
+--     to add it to.
+--
+-- I5. \end.  TeX's \end runs the output routine and closes the log
+--     (tex.web:20490).  Here it stops the run at once; the page builder's
+--     final \shipout is the CLI's job until \end's own cleanup exists.

@@ -1,0 +1,55 @@
+-- allium: 3
+-- Prelum L1 — text accents: `\accent<8-bit number>`.
+--
+-- Reference: make_accent (tex.web:21497), new_character (tex.web:11312) and
+-- math_ac (tex.web:22085).
+--
+-- `\accent` sets one character over the character that follows it.  The
+-- accent and the body are centred with two kerns whose sum is minus the
+-- accent's width, so the pair's advance is exactly the body's.  When the
+-- body is not as tall as the font's x-height the accent is lifted by the
+-- difference, which is a shift on an hbox, not a kern.
+--
+-- Not modelled here: the `acc_kern` subtype.  TeX marks these kerns so that
+-- `\lastkern` and the hyphenation pass ignore them; this engine has one kind
+-- of kern node.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule AnAccentCentresOverItsCharacter {
+    when: AnAccentIsSet(it, accent, body)
+
+    ensures:
+        -- The kerns are `(w-a)/2 + h*t - x*s` and `-a` minus that, where a
+        -- is the accent's width, w and h the body's width and height, and
+        -- s and t the two slants (tex.web:21545).  Their sum is -a, so the
+        -- accent does not change the pair's advance.
+        TheAccentIsCentred(it)
+        TheKernsSumToMinusTheAccentWidth(it)
+}
+
+rule AnAccentLiftsToTheXHeight {
+    when: AnAccentIsSet(it, accent, body)
+
+    requires:
+        TheBodyIsNotXHigh(it)
+
+    ensures:
+        -- `if h<>x then begin p:=hpack(p,natural); shift_amount(p):=x-h`
+        -- (tex.web:21539): the accent box is shifted up by the difference,
+        -- so its ink clears a tall body.
+        TheAccentIsLiftedByTheDifference(it)
+}
+
+rule AnAccentInAFormulaIsAMathaccent {
+    when: AnAccentIsSetInAFormula(it, accent, body)
+
+    ensures:
+        -- `mmode+accent` is `math_ac`: TeX prints "Please use \mathaccent
+        -- for accents in math mode" and then scans a 15-bit mathchar and a
+        -- field, as `\mathaccent` would (tex.web:22105).
+        TheMathaccentRequestIsReported(it)
+        TheAccentIsAMathNoad(it)
+}

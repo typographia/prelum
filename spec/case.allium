@@ -1,0 +1,132 @@
+-- allium: 3
+-- Prelum L1 — \uppercase and \lowercase.
+--
+-- Reference: shift_case (tex.web:23609), the case tables (tex.web:4749) and
+-- scan_toks (tex.web:9320).
+--
+-- Why it exists: the two case-shifting commands are the only primitives that
+-- rewrite a token list in place and put it back.  They are how a document
+-- reaches \uccode and \lccode, and they are the last thing trip.tex does
+-- before it needs \write (lines 95-96).
+--
+-- Not modelled here, and specified in prose instead:
+--   * \write, which stores its argument and expands it later; that is where
+--     trip.tex uses \uppercase;
+--   * the missing-brace error, which is scan_toks's (C6).
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule UppercaseMapsThroughTheUccodeTable {
+    when: UppercaseApplied(it, list)
+
+    requires:
+        true
+
+    ensures:
+        -- \uppercase{abc} inserts ABC: each character code is replaced by
+        -- its \uccode, which plain leaves at the capital.
+        InsertedTokens(it) = UccodeOf(TheCharactersOf(list))
+}
+
+rule LowercaseMapsThroughTheLccodeTable {
+    when: LowercaseApplied(it, list)
+
+    requires:
+        true
+
+    ensures:
+        -- \lowercase{ABC} inserts abc, the same rule through \lccode.
+        InsertedTokens(it) = LccodeOf(TheCharactersOf(list))
+}
+
+rule AZeroCodeLeavesTheCharacterAlone {
+    when: UppercaseApplied(it, list)
+
+    requires:
+        TheMappingOfTheCharacterIsZero(it)
+
+    ensures:
+        -- shift_case changes the code only when the table entry is not zero
+        -- (tex.web:23624), so \uccode`a=0 makes \uppercase{a} insert a.
+        -- Zero means "no mapping", not character 0.
+        TheCharacterIsUnchanged(it)
+}
+
+rule TheCatcodeIsPreserved {
+    when: UppercaseApplied(it, list)
+
+    requires:
+        TheCharacterIsNotALetter(it)
+
+    ensures:
+        -- Only the character code changes, not the command that carries it,
+        -- so a catcode-12 a becomes a catcode-12 A.
+        TheInsertedCharacterHasTheSameCatcode(it)
+}
+
+rule AControlSequenceIsNotChanged {
+    when: UppercaseApplied(it, list)
+
+    requires:
+        TheTokenIsAControlSequence(it)
+
+    ensures:
+        -- Only tokens below cs_token_flag+single_base are characters: a
+        -- control sequence keeps its name, so \def\a{x}\uppercase{\a}
+        -- calls \a and inserts x.
+        TheControlSequenceIsUnchanged(it)
+}
+
+rule TheListIsScannedUnexpanded {
+    when: UppercaseApplied(it, list)
+
+    requires:
+        TheListContainsAMacroCall(it)
+
+    ensures:
+        -- scan_toks(false,false) copies the call, so \def\a{xy} then
+        -- \uppercase{\a} inserts xy and not XY: the call is expanded only
+        -- after the list has been put back.
+        TheExpansionIsNotCaseShifted(it)
+}
+
+rule AnActiveCharacterIsMappedToo {
+    when: UppercaseApplied(it, list)
+
+    requires:
+        TheTokenIsActive(it)
+
+    ensures:
+        -- active_base is a multiple of 256, so the same t mod 256 reaches an
+        -- active character: with \uccode`~=X, \uppercase{~} inserts an
+        -- active X.
+        TheCharacterIsMapped(it)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- C1. The scan.  shift_case calls scan_toks(false,false): one braced list,
+--     copied token for token, with the braces stripped and no expansion.  A
+--     missing brace is scan_toks's error, not this command's.
+--
+-- C2. The mapping.  For a character token t with code c, the new token is
+--     t-c+equiv(b+c), where b is lc_code_base or uc_code_base.  The catcode
+--     is part of t and survives; an entry of zero leaves the character alone.
+--
+-- C3. What is not a character.  A control sequence has a token above
+--     cs_token_flag+single_base and is not touched, so its name keeps its
+--     case.  A parameter token only exists inside a body, where the call has
+--     already substituted it.
+--
+-- C4. The result is input.  back_list puts the changed tokens at the front of
+--     the input, so the main loop reads and expands them next.  That is why
+--     the shift is not visible inside \message, which stores the command
+--     instead of running it.
+--
+-- C5. No expansion.  A macro call in the list is copied, shifted as the
+--     control sequence it is, and only expands when it is read back; its
+--     expansion is therefore not case-shifted.

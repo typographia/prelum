@@ -1,0 +1,187 @@
+-- allium: 3
+-- Prelum L1 — muglue: the mu unit and the fourth numeric level.
+--
+-- Reference: scan_dimen's mu branch (tex.web:8843, 8876), @<Scan for mu
+-- units@> (tex.web:8969), scan_glue (tex.web:9074), @<Convert cur_val to a
+-- lower level@> (tex.web:8586), mu_error (tex.web:8264), the register
+-- primitive (tex.web:8346), assign_mu_glue (tex.web:4164) and print_spec with
+-- "mu" (tex.web:4700).
+--
+-- Why it exists: a mu is not a point.  The number in front of it is stored the
+-- same way -- one unit is 65536 -- but the unit belongs to the value, not to
+-- the arithmetic: \muskip and the three mu glue parameters scan, print and
+-- advance in mu, and mixing them with pt glue is an error that TeX reports
+-- and then forgives (1mu is assumed to be 1pt).  trip.tex line 51 is the first
+-- use: \thinmuskip 1mu plus 2fill minus 3mu.
+--
+-- Not modelled here, and specified in prose instead:
+--   * math mode, which is what reads the three parameters; only the storage,
+--     the scanner and the printer are here;
+--   * \mkern, \mskip and the math list, which belong to L2/L3;
+--   * the \muskip registers' use by \mskip, for the same reason.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule AMuGlueParameterTakesMuUnits {
+    when: MuGlueParameterAssigned(it, p, g)
+
+    requires:
+        true
+
+    ensures:
+        -- \thinmuskip 1mu plus 2fill minus 3mu stores width 1, stretch 2 at
+        -- order 2 and shrink 3, all in mu units.
+        MuGlueParameterValue(it, p) = g
+}
+
+rule MuGlueIsPrintedInMu {
+    when: MuGluePrinted(it, g)
+
+    requires:
+        true
+
+    ensures:
+        -- print_spec with "mu" (tex.web:4700): the width and the components
+        -- carry mu instead of pt, so \showthe\thinmuskip prints
+        -- "1.0mu plus 2.0fill minus 3.0mu".  A fil component keeps its own
+        -- spelling.
+        TheComponentsPrintWithMu(it)
+}
+
+rule AMuGlueRegisterHoldsMuGlue {
+    when: MuGlueRegisterAssigned(it, i, g)
+
+    requires:
+        true
+
+    ensures:
+        -- \muskip0=1mu plus 2mu, and \muskipdef\m=0 makes \m name it; the
+        -- register prints as \muskip0.
+        MuGlueRegisterValue(it, i) = g
+}
+
+rule AMuGlueAssignmentIsLocal {
+    when: GroupEnded(it)
+
+    requires:
+        AMuGlueWasAssignedInThisGroup(it, p)
+
+    ensures:
+        -- Muglue registers and the three parameters are on the same save
+        -- stack as every other assignment.
+        MuGlueValue(it, p) = MuGlueValueBeforeTheGroup(it, p)
+}
+
+rule MuGlueCopiesAnotherInternal {
+    when: MuGlueAssigned(it, p, g)
+
+    requires:
+        TheValueWasAMuGlueInternal(it)
+
+    ensures:
+        -- \muskip1=\muskip0 and \thinmuskip=\muskip0 copy the whole
+        -- specification; a later change to the source does not reach the copy.
+        MuGlueValue(it, p) = MuGlueValueOfTheSource(it)
+}
+
+rule MixingMuAndPtIsReported {
+    when: MuGlueAssigned(it, p, g)
+
+    requires:
+        TheSourceWasTheOtherUnit(it)
+
+    ensures:
+        -- mu_error (tex.web:8264): "Incompatible glue units", and the numbers
+        -- are kept, so \skip0=\thinmuskip of 1mu is 1.0pt and
+        -- \thinmuskip=\skip0 of 1pt is 1.0mu.
+        Reported(it, "Incompatible glue units")
+        MuGlueValue(it, p) = TheSourceWithItsNumbers(it)
+}
+
+rule AMuGlueIsItsWidthBelowTheMuLevel {
+    when: InternalQuantityScanned(it, level)
+
+    requires:
+        TheValueWasAMuGlueInternal(it)
+        level < mu_level
+
+    ensures:
+        -- A muglue read as a dimension is its width and reports once; read as
+        -- an integer it is that width in scaled points.  \dimen0=\muskip0 of
+        -- 2mu is 2.0pt, and \count0=\muskip0 is 131072.
+        Reported(it, "Incompatible glue units")
+        TheValueIsTheWidthOf(it)
+}
+
+rule AdvanceAddsToAMuGlueRegister {
+    when: MuGlueRegisterAdvanced(it, i, g)
+
+    requires:
+        true
+
+    ensures:
+        -- The operand is scan_glue(mu_val), so \advance\muskip0 by 1mu
+        -- plus 3fill adds in mu and the higher order wins.
+        MuGlueRegisterValue(it, i) = TheSumOfTheSpecs(it)
+}
+
+rule TheMuUnitExistsOnlyInMuContext {
+    when: DimensionScanned(it)
+
+    requires:
+        TheUnitWasMu(it)
+        TheScanWasNotInMuContext(it)
+
+    ensures:
+        -- scan_dimen only knows mu when scan_glue asked for muglue: in
+        -- \dimen0=1mu the unit is unknown, so TeX reports "Illegal unit of
+        -- measure (pt inserted)" and stores 1pt.
+        Reported(it, "Illegal unit of measure")
+        TheDimensionIsOnePoint(it)
+}
+
+rule MuGlueStartsAtZero {
+    when: MuGlueRead(it, p)
+
+    requires:
+        NothingHasAssigned(it, p)
+
+    ensures:
+        -- iniTeX zeroes the whole glue region, so \showthe\thinmuskip is
+        -- "0.0mu" and \showthe\muskip0 is "0.0mu".
+        MuGlueValue(it, p) = zero_mu_glue
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- M1. The level.  TeX has four numeric levels in scan_something_internal:
+--     int, dimen, glue and mu (tex.web:8305).  A value may be converted down
+--     but never up: glue becomes its width at the dimension level, a
+--     dimension becomes scaled points at the integer level, and a muglue
+--     becomes glue before either.  The conversion from mu to a lower level is
+--     the one that reports "Incompatible glue units".
+--
+-- M2. The unit.  One mu is stored as 65536, exactly like one point, which is
+--     why the same print_spec routine can print both.  "mu" is only a unit
+--     when the scanner asked for muglue (tex.web:8969); everywhere else it is
+--     an unknown unit and the dimension is taken as points.
+--
+-- M3. Registers and parameters.  \muskip0..\muskip255 are a second register
+--     file of 256 glue specifications, and \muskipdef aliases one.  The three
+--     mu glue parameters are the last three slots of the glue parameter
+--     region (thinmuskip_code, medmuskip_code, thickmuskip_code), so they are
+--     in spec/parameters.allium's table but are scanned and printed here.
+--
+-- M4. Arithmetic.  \advance\muskip0 by 1mu scans muglue; \multiply and
+--     \divide take an integer, as they do for glue.  Adding two muglue
+--     specifications uses the same rule as glue: equal orders add, a higher
+--     order replaces the lower, and a zero component has no order.
+--
+-- M5. Printing.  \show and \the print a muglue value with mu; \show prints
+--     \thinmuskip=...mu and \muskip0=...mu.  A muglue copied into a pt
+--     register prints in pt, because the unit belongs to the printing call,
+--     not to the specification.

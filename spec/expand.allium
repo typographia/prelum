@@ -1,0 +1,572 @@
+-- allium: 3
+-- Prelum L1 — the equivalence table and macro expansion.
+--
+-- Reference: tex.web scan_def (tex.web:12196), scan_macro_arguments
+-- (tex.web:12490), expand (tex.web:7770), and the save stack (tex.web:2790).
+--
+-- Why it exists: `allium plan` derives one test obligation per rule, which is
+-- the test matrix for crates/prelum-expand.  A rule here with no test in
+-- crates/prelum-expand/tests is a gap.
+--
+-- Not modelled here, and specified in prose below instead:
+--   * the order in which arguments are scanned when a definition has both
+--     delimited and undelimited parameters;
+--   * `\outer` enforcement, which needs the interpreter to know it is inside
+--     an argument;
+--   * conditionals (`\ifx`, `\ifnum`, `\fi`), which are a separate machine.
+
+------------------------------------------------------------
+-- Enumerations
+------------------------------------------------------------
+
+enum MeaningKind {
+    undefined
+    relax
+    macro
+    primitive
+}
+
+------------------------------------------------------------
+-- Value Types
+------------------------------------------------------------
+
+value Macro {
+    parameters: Integer
+    body_length: Integer
+}
+
+------------------------------------------------------------
+-- Entities and Variants
+------------------------------------------------------------
+
+entity Eqtb {
+    -- Groups opened and not yet closed.
+    depth: Integer
+    -- Assignments that will be undone when their group closes.
+    save_depth: Integer
+    macro_count: Integer
+
+    invariant SaveDepthIsNotNegative {
+        save_depth >= 0
+    }
+}
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule MacroCallExpands {
+    when: TokenRead(e, tok)
+
+    requires:
+        MeaningOf(e, tok) = macro
+
+    ensures:
+        -- The body replaces the call and is read before the rest of the input.
+        -- The space in `\def\a{x}\a y` is skipped as it always is after a
+        -- control word, so that is "xy"; `\a{} y` is "x y".
+        ExpansionPushed(e)
+}
+
+rule ParametersAreSubstituted {
+    when: MacroCalled(e, m)
+
+    requires:
+        m.parameters > 0
+
+    ensures:
+        -- Each `#n` in the body becomes the tokens of argument n, in place.
+        BodyHasNoParameterTokens(e, m)
+}
+
+rule UndelimitedArgumentIsOneTokenOrGroup {
+    when: MacroCalled(e, m)
+
+    requires:
+        ArgumentIsUndelimited(m)
+
+    ensures:
+        -- One token, or one balanced group with its braces stripped.  Leading
+        -- spaces are skipped first.
+        ArgumentIsOneTokenOrGroup(e)
+}
+
+rule DelimitedArgumentStopsAtTheDelimiter {
+    when: MacroCalled(e, m)
+
+    requires:
+        ArgumentIsDelimited(m)
+
+    ensures:
+        -- The argument is the tokens up to the delimiter, at brace depth zero,
+        -- with the delimiter consumed and the braces of a lone group stripped.
+        ArgumentEndsAtDelimiter(e)
+}
+
+rule DelimiterMatchBacktracks {
+    when: MacroCalled(e, m)
+
+    requires:
+        TheDelimiterMatchFailsPartWay(m)
+
+    ensures:
+        -- TeX matches the delimiter token by token; when a match breaks, the
+        -- tokens matched so far go to the argument, and the match resumes at
+        -- the longest suffix of them that is still a prefix of the delimiter
+        -- (tex.web:8109).  That is what makes the delimiter `aab` find the
+        -- last three tokens of `aaab` and leave the first `a` to the
+        -- argument.
+        TheArgumentKeepsTheAbandonedPrefix(e)
+}
+
+rule DelimitedParameterTakesAWholeGroup {
+    when: MacroCalled(e, m)
+
+    requires:
+        ArgumentIsDelimited(m)
+        AGroupComesBeforeTheDelimiter(m)
+
+    ensures:
+        -- A brace that is not the delimiter contributes its whole group and
+        -- the scan goes on looking for the delimiter (tex.web:8060), so
+        -- `\def\a#1.{[#1]}\a{xy}z.` is `[{xy}z]`.  Only a parameter that
+        -- is one group and nothing else loses its braces (tex.web:8162).
+        TheArgumentContainsTheGroup(e)
+}
+
+rule OnlyALoneGroupLosesItsBraces {
+    when: MacroCalled(e, m)
+
+    requires:
+        ArgumentIsDelimited(m)
+        TheArgumentEndsWithAGroup(m)
+        ATokenComesBeforeThatGroup(m)
+
+    ensures:
+        -- `@<Tidy up the parameter just scanned@>` (tex.web:8162) counts
+        -- items, so `m=1` only when the group *is* the parameter.  A group
+        -- that merely ends the parameter leaves the tokens in front of it
+        -- outside the group, and the braces stay:
+        -- `\def\a#1.{<#1>}\a x{y}.` is `<x{y}>`, not `<y>`.  Dropping the
+        -- first token on the strength of the last one being a brace swallows
+        -- `x` instead of a brace, and the argument is then short by one
+        -- token with a group that no longer balances -- which is how a
+        -- conditional body with a group before `\prg_return_true:` made the
+        -- argument scan run off the end of the file.
+        TheBracesStay(e)
+}
+
+rule DoubleHashIsLiteralHash {
+    when: DefinitionScanned(e)
+
+    requires:
+        BodyHasDoubleHash(e)
+
+    ensures:
+        -- `##` in a body is one `#` token, not a parameter reference: that is
+        -- what makes `\def\a{##}\a` produce a single `#`.
+        BodyHasLiteralHash(e)
+}
+
+rule HashBraceEndsTheParameterText {
+    when: DefinitionScanned(e)
+
+    requires:
+        TheParameterTextEndsWithHashBrace(e)
+
+    ensures:
+        -- `#` followed by `{` is not a parameter number: the brace is the
+        -- last token of the parameter text, so it becomes part of the last
+        -- delimiter, and the same brace is appended to the body
+        -- (tex.web:9338).  `\def\b#101001#{[#1]}` therefore takes `0` from
+        -- `\b001001{Y}` and puts the brace back in front of the `Y`.
+        TheBraceIsADelimiter(e)
+        TheBodyEndsWithABrace(e)
+}
+
+rule EdefExpandsItsBody {
+    when: DefinitionScanned(e)
+
+    requires:
+        TheDefinitionIsAnEdef(e)
+
+    ensures:
+        -- `\edef` stores the expansion, not the tokens: `\def\a{x}` then
+        -- `\edef\b{\a}` makes `\b` the same as `\def\b{x}`, while
+        -- `\def\b{\a}` stores the call.  `\edef` is local, `\xdef` is
+        -- the global form of the same scan.
+        TheBodyIsTheExpansion(e)
+}
+
+rule DefinitionIsLocalToItsGroup {
+    when: DefinitionMade(e)
+
+    requires:
+        e.depth > 0
+        not GlobalPending(e)
+        -- `eq_define` (tex.web:5992) saves the old meaning only when the slot
+        -- was last set at a different level; the rule below covers the other
+        -- case.
+        TheMeaningWasSetAtAnotherLevel(e)
+
+    ensures:
+        e.save_depth = e.save_depth + 1
+}
+
+rule ARedefinitionAtTheSameLevelReplacesTheMeaning {
+    when: DefinitionMade(e)
+
+    requires:
+        e.depth > 0
+        not GlobalPending(e)
+        TheMeaningWasSetAtThisLevel(e)
+
+    ensures:
+        -- `eq_level(p)=cur_level` means the old value is destroyed rather than
+        -- saved (`eq_destroy`, tex.web:5962), so the definition that follows
+        -- takes its place and the save stack does not grow.  Without this a
+        -- format that defines the same name in a loop would keep every body it
+        -- ever made.
+        e.save_depth = e.save_depth
+        TheOldBodyIsGone(e)
+}
+
+rule ALetSharesTheMacroBody {
+    when: LetExecuted(e)
+
+    requires:
+        MeaningOf(e, source) = macro
+
+    ensures:
+        -- The two names point at one body with a reference count of two
+        -- (tex.web:6017).  Redefining either name destroys its own reference
+        -- only, so the other still runs the shared body.
+        TheBodyHasOneMoreReference(e)
+}
+
+rule GlobalDefinitionSurvivesTheGroup {
+    when: DefinitionMade(e)
+
+    requires:
+        GlobalPending(e)
+
+    ensures:
+        -- `\global` writes through the save stack: closing the group does not
+        -- restore the old meaning.
+        e.save_depth = e.save_depth
+}
+
+rule EndGroupRestoresTheSavedMeaning {
+    when: GroupEnded(e)
+
+    requires:
+        e.depth > 0
+
+    ensures:
+        e.depth = e.depth - 1
+        -- Every assignment made since the group opened is undone, newest first.
+        Restored(e)
+}
+
+rule LetCopiesTheMeaning {
+    when: LetExecuted(e)
+
+    requires:
+        MeaningOf(e, source) = macro
+
+    ensures:
+        -- `\let` copies the meaning, not the body: redefining the source
+        -- afterwards does not change the copy.
+        MeaningOf(e, target) = MeaningOf(e, source)
+}
+
+rule LetOfUndefinedStaysUndefined {
+    when: LetExecuted(e)
+
+    requires:
+        MeaningOf(e, source) = undefined
+
+    ensures:
+        -- This is how `\let\x\undefined` makes `\x` undefined, and it is
+        -- what makes `\ifx\x\undefined` true.
+        MeaningOf(e, target) = undefined
+}
+
+rule LetSkipsOneSpaceAfterTheEquals {
+    when: LetExecuted(e)
+
+    requires:
+        ASecondSpaceFollowsTheEquals(e)
+
+    ensures:
+        -- Only one space token is skipped after the `=` (tex.web:22844), not
+        -- a run of them.  A macro body can end in a space and the next input
+        -- token be a space as well, and the operand is then the second one.
+        -- That is how `\cs_set_eq:NN` ends with `#1=~` under
+        -- `\ExplSyntaxOn`, where a `~` is a space, and takes the space its
+        -- caller supplied instead of the token after it.
+        TheTargetIsTheSecondSpace(e)
+}
+
+rule CsnameNamesTheControlSequence {
+    when: CsnameExecuted(e)
+
+    requires:
+        true
+
+    ensures:
+        -- The name is the control sequence it spells: a name of one
+        -- character is the control symbol of that character, so
+        -- `\csname a\endcsname` is `\a`, and a longer name is hashed, so
+        -- `\csname bb\endcsname` is `\bb` (tex.web:7783).
+        NameIsTheControlSequence(e)
+}
+
+rule CsnameExpandsItsCharacters {
+    when: CsnameExecuted(e)
+
+    requires:
+        ACharacterComesFromAMacro(e)
+
+    ensures:
+        -- The characters are read with get_x_token (tex.web:7856), so a
+        -- macro inside the braces contributes its expansion:
+        -- \def\g{x}\csname a\g\endcsname is the name ax.
+        TheNameContainsTheExpansion(e)
+}
+rule CsnameStopsAtAControlSequence {
+    when: CsnameExecuted(e)
+
+    requires:
+        AControlSequenceComesBeforeEndcsname(e)
+
+    ensures:
+        -- The loop stops at the first token with a control sequence meaning,
+        -- not only at \endcsname: the token is backed up and
+        -- "Missing \endcsname inserted" is reported (tex.web:7747).  So
+        -- `\csname aa\relax bb\endcsname` is \aa, then \relax, then the text
+        -- bb, then "Extra \endcsname" -- what pdftex does.
+        TheNameEndsAtTheControlSequence(e)
+        MissingEndcsnameReported(e)
+}
+
+rule CsnameDefinesRelaxWhenUndefined {
+    when: CsnameExecuted(e)
+
+    requires:
+        MeaningOf(e, result) = undefined
+
+    ensures:
+        MeaningOf(e, result) = relax
+}
+
+rule ExpandafterExpandsTheNextTokenFirst {
+    when: ExpandafterExecuted(e)
+
+    requires:
+        true
+
+    ensures:
+        -- `\expandafter A B` reads A unexpanded, expands B once, then reads A
+        -- and then what B produced.
+        OrderIs(e, "A", "expansion of B")
+}
+
+rule NonLongMacroStopsAtPar {
+    when: MacroCalled(e, m)
+
+    requires:
+        m.parameters > 0
+        not m.long
+
+    ensures:
+        -- A `\par` inside the argument is an error and ends the argument, so
+        -- the paragraph break is not swallowed by the macro.
+        ParagraphEndedReported(e)
+}
+
+rule LongMacroAcceptsPar {
+    when: MacroCalled(e, m)
+
+    requires:
+        m.long
+
+    ensures:
+        -- `\long` exists precisely so that this is not an error.
+        ParagraphEndedReported(e) = false
+}
+
+rule AKeywordIsMatchedThroughExpansion {
+    when: AKeywordIsScanned(it, keyword)
+
+    ensures:
+        -- scan_keyword reads one character at a time with get_x_token, so a
+        -- macro or a conditional between two of them is expanded and the
+        -- keyword can be split across it: `5fil\ifdim...\fi lll` is the
+        -- unit filll (tex.web:8246).
+        TheExpansionHappensInsideTheKeyword(it)
+        -- The test is on the character code, not the catcode, so `plUs`
+        -- matches "plus" even where U is a parameter character
+        -- (tex.web:8248).
+        TheCatcodeOfTheCharacterDoesNotMatter(it)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- Q1. Argument scanning order.  The text before the first parameter is a
+--     delimiter and must match before the first argument is read; then each
+--     parameter consumes its argument and the delimiter that follows it.  A
+--     delimiter is compared token for token; a partial match is not
+--     backtracked, which differs from TeX's `match` and is only observable
+--     with a delimiter whose first token also begins a longer partial match.
+--
+-- Q2. `\outer`.  The flag is recorded on the macro but not enforced: that
+--     needs the interpreter to know whether it is scanning an argument.
+--
+-- Q3. Conditionals.  `\ifx`, `\ifnum`, `\ifdim` and their friends are
+--     expandable, so the expander executes them (see spec/interp.allium);
+--     the rules above do not describe them.
+-- Q4. `\let` of a character.  `\let\x=a` copies the token, not a meaning:
+--     `\x` becomes the character a with the catcode it had, so
+--     `\let\x={` makes `\x` open a group and `\hbox{\x}` sets the letter.
+--     Only a `#` has no token to copy, and reports a missing token.
+
+rule UnexpandedKeepsItsTokens {
+    when: DefinitionScanned(e)
+
+    requires:
+        TheBodyUsesUnexpanded(e)
+
+    ensures:
+        -- `\unexpanded{...}` splices its tokens into the body as they stand
+        -- (tex.web:9399): `\edef\x{\unexpanded{\a}}` makes `\x` the
+        -- token `\a`, not what `\a` expands to.  In the document the same
+        -- tokens go back into the input and expand as usual.
+        TheTokensAreStoredAsTheyStand(e)
+}
+
+rule TheTokensOfTheAreNotExpanded {
+    when: DefinitionScanned(e)
+
+    requires:
+        TheBodyUsesThe(e)
+
+    ensures:
+        -- `\the` splices what it prints into the body, so the tokens of a
+        -- token register are not expanded a second time:
+        -- `\edef\x{\the\toks0}` keeps `\toks0`'s tokens (tex.web:9399).
+        TheTokensAreStoredAsTheyStand(e)
+}
+
+rule AProtectedMacroIsNotExpandedInADefinition {
+    when: DefinitionScanned(e)
+
+    requires:
+        TheBodyCallsAProtectedMacro(e)
+
+    ensures:
+        -- `\protected\def\p{...}` marks the macro, and `expand` refuses to
+        -- expand one that carries the mark (etex.ch:2754), so `\edef\x{\p}`
+        -- stores `\p`.  Executing `\p` in the document still runs it:
+        -- that is `macro_call`, not `expand`.
+        TheMacroNameIsStored(e)
+}
+
+rule ExpandedExpandsItsText {
+    when: TheTextIsExpanded(e)
+
+    requires:
+        TheTextHoldsAMacro(e)
+
+    ensures:
+        -- The text is expanded to the end and inserted as tokens
+        -- (pdftex.web:10875), so a chain of macros is gone by the time the
+        -- result is read: with \a defined as \b, \expanded{\a} is \b's
+        -- text.  The inserted tokens are read again, which is why
+        -- \edef\x{\expanded{\noexpand\a}} still expands \a.
+        TheTokensAreFullyExpanded(e)
+}
+
+rule ASelfExpandingMacroStops {
+    when: ExpansionRequested(e)
+
+    requires:
+        TheMacroExpandsToItself(e)
+
+    ensures:
+        -- A macro whose body is itself -- \def\a{\a} -- never stops
+        -- expanding.  TeX would exhaust main memory and report "TeX capacity
+        -- exceeded" (tex.web:1180); this engine counts the expansions of one
+        -- token and reports ExpansionLimit instead, and the run ends there
+        -- the way overflow does (tex.web:1183).  The guard covers the scan
+        -- of \expanded and \edef too, which expands through the same loop.
+        TheRunEndsWithADiagnostic(e)
+}
+
+rule ASpaceCanBeTheDelimiter {
+    when: MacroCalled(e, m)
+
+    requires:
+        TheDelimiterIsASpace(m)
+
+    ensures:
+        -- Parameter scanning reads with `get_token` (tex.web:8028), which
+        -- skips no blanks of its own: blanks disappear only where the lexer
+        -- is in `skip_blanks` state, that is in a file after a control word.
+        -- A space token that comes from a token list is the delimiter
+        -- itself, so an argument can be empty.  expl3's
+        -- `\__cs_generate_variant_loop_end:nwwwNNnn` takes its third
+        -- parameter that way.
+        TheArgumentIsEmpty(e)
+}
+
+rule AnExtraRightBraceEndsTheCall {
+    when: MacroCalled(e, m)
+
+    requires:
+        ABraceThatIsNotTheDelimiterComesBeforeIt(m)
+
+    ensures:
+        -- TeX reports "Argument of \x has an extra }", backs the brace up
+        -- and inserts a `\par` with `long_state` set to `call`, so the
+        -- `\par` is a runaway argument and the call is abandoned
+        -- (tex.web:8069, 8085).  The brace stays in the input and is
+        -- "Too many }'s" there.  Scanning on past it instead would run to
+        -- the end of the file, because the brace that closed the group is
+        -- gone and nothing balances the ones that follow.
+        TheCallEndsWithARunawayArgument(e)
+}
+
+rule ABlankIsNotAnUndelimitedArgument {
+    when: MacroCalled(e, m)
+
+    requires:
+        ABlankThatIsNotTheDelimiterComesBeforeIt(m)
+
+    ensures:
+        -- `@<Store the current token, but |goto continue| if it is a blank
+        -- space that would become an undelimited parameter@>` (tex.web:8048):
+        -- the parameter scan skips a space token when the next token of the
+        -- parameter text is the end marker, so `\a {x}` and `\a{x}` pass the
+        -- same argument even from a token list, where the blank is a real
+        -- token.  A space that is a delimiter is not skipped, because the
+        -- test is on the parameter text and not on the token: `info(r)` is
+        -- the space of the delimiter, below `match_token`, so the token is
+        -- stored like any other (tex.web:8048).
+        TheBlankIsSkipped(e)
+}
+
+rule AControlSpaceIsNotABlank {
+    when: AControlSpaceIsScanned(e)
+
+    ensures:
+        -- `spacer` is the space character (tex.web:4077).  The control space
+        -- `\ ` is `ex_space` (tex.web:4143), a command of its own, so a
+        -- scanner that skips blanks leaves it alone and a number does not
+        -- end at it: with `\def\s{\ }\ifnum 1\s>0` pdftex compares 1 with 0
+        -- and reports that `=` is missing.  The same test is what keeps
+        -- `\hskip 1pt\ ` two items of a list rather than one.
+        TheControlSpaceIsAToken(e)
+}

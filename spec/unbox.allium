@@ -1,0 +1,129 @@
+-- allium: 3
+-- Prelum L1 — unboxing: \unhbox, \unhcopy, \unvbox and \unvcopy.
+--
+-- Reference: unpackage (tex.web:21333), the main_control cases that reach it
+-- (tex.web:21305), head_for_vmode (tex.web:21160) and box_end's vertical
+-- branch (tex.web:20877).
+--
+-- A box register holds one packed node.  Unboxing splices that node's list
+-- into the current list instead of appending the node: the glue and the
+-- glyphs become the caller's and the box's dimensions are gone.  \unhbox and
+-- \unvbox empty the register, \unhcopy and \unvcopy leave it alone.
+--
+-- Not modelled here: \lastbox, \vsplit, \leaders and math mode, which cannot
+-- be unboxed at all.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule AnUnboxAppendsTheBoxList {
+    when: UnboxedIntoACompatibleList(it, n, copy)
+
+    ensures:
+        -- unpackage links list_ptr(p) to the tail, so the box's nodes are
+        -- the caller's (tex.web:21348).
+        TheCurrentListEndsWithTheBoxList(it)
+        -- copy_code copies the list; box_code also frees the box and clears
+        -- the register.
+        TheRegisterIsVoidOnlyIf(it, copy = false)
+}
+
+rule AVoidBoxIsNotUnboxed {
+    when: VoidBoxUnboxed(it, n, copy)
+
+    ensures:
+        -- if p=null then return (tex.web:21336): the number is scanned, and
+        -- then nothing happens at all.
+        TheCurrentListIsUnchanged(it)
+        TheRegisterStaysVoid(it)
+}
+
+rule AnIncompatibleListIsRefused {
+    when: UnboxedIntoAnIncompatibleList(it, n, copy)
+
+    ensures:
+        -- An \hbox cannot join a vertical list, nor a \vbox a horizontal
+        -- one: "Incompatible list can't be unboxed" (tex.web:21338).  The
+        -- register keeps the box even for \unhbox and \unvbox.
+        NoNodeIsAppended(it)
+        TheRegisterIsUnchanged(it)
+        TheDiagnosticIs(it, IncompatibleList)
+}
+
+rule AnUnhboxStartsAParagraphInVerticalMode {
+    when: UnhboxSeenInVerticalMode(it)
+
+    ensures:
+        -- vmode+un_hbox backs the token up and calls new_graf, so the box
+        -- is unboxed into a paragraph (tex.web:21105).
+        TheModeIsHorizontal(it)
+        TheBoxListJoinsTheParagraph(it)
+}
+
+rule AnUnvboxEndsTheParagraph {
+    when: UnvboxSeenInUnrestrictedHorizontalMode(it)
+
+    ensures:
+        -- hmode+un_vbox is head_for_vmode: \par is inserted and retried, so
+        -- the paragraph ends and the box is unboxed into the vertical list
+        -- it leaves behind (tex.web:21160).
+        TheParagraphIsEnded(it)
+        TheBoxListJoinsTheVerticalList(it)
+}
+
+rule AnUnvboxIsRefusedInAnHbox {
+    when: UnvboxSeenInRestrictedHorizontalMode(it)
+
+    ensures:
+        -- head_for_vmode calls off_save here, which closes the box with a
+        -- "Missing }" recovery; Prelum reports the command instead, as it
+        -- does for \vskip and \hrule inside an \hbox.
+        NoNodeIsAppended(it)
+        TheDiagnosticIs(it, CantUseInHorizontalMode)
+}
+
+rule AnUnvboxLeavesThePrevDepthAlone {
+    when: VboxUnboxed(it)
+
+    ensures:
+        -- unpackage splices nodes and never calls append_to_vlist, so
+        -- \prevdepth is still the value the previous box set, and the next
+        -- box on the list takes its baseline glue from that value.
+        ThePrevDepthIsUnchanged(it)
+}
+
+rule AnUnboxScansAnEightBitNumber {
+    when: UnboxCommandSeen(it)
+
+    ensures:
+        -- scan_eight_bit_int reads a number in 0..255; anything else is
+        -- reported as a bad register code and becomes zero (tex.web:8618).
+        TheBoxNumberIsScanned(it)
+}
+
+rule AnOutOfRangeBoxNumberBecomesZero {
+    when: UnboxWithAnOutOfRangeNumber(it)
+
+    ensures:
+        -- The error is recoverable: the unbox goes on with box 0.
+        TheBoxNumberBecomes(it, 0)
+        TheDiagnosticIs(it, BadRegisterCode)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- P1. Why the register is scanned first.  unpackage scans the number before
+--     it looks at the box, so \unhbox without a number is a "Missing number"
+--     error and not a void unbox.
+--
+-- P2. The nodes are not rebuilt.  Unboxing moves nodes, it does not re-set
+--     them: the box's \hbadness and its setting are history, and a glyph
+--     unboxed into a paragraph is an ordinary glyph for the line breaker.
+--
+-- P3. What unboxing does not do.  It does not touch \prevdepth (P above),
+--     does not add \parskip, and does not open a group.  The only mode
+--     transitions are the ones main_control's case dispatch makes before
+--     unpackage runs.

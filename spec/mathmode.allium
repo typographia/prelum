@@ -1,0 +1,549 @@
+-- allium: 3
+-- Prelum L1 — math mode: `$...$` and `$$...$$`.
+--
+-- Reference: `scan_math` (tex.web:21884), `set_math_char`
+-- (tex.web:13537), the math-shift cases of `main_control` (tex.web:20412)
+-- and the parameters a formula reads (tex.web:13815).
+--
+-- TeX splits the work in two: the interpreter scans tokens into an mlist,
+-- and `mlist_to_hlist` turns that mlist into an hlist.  The second half is
+-- `prelum-math`, which never sees a token or an eqtb entry; this spec
+-- covers the first half, the adapter.
+--
+-- A formula is a level of the interpreter's nest (`Mode::Math`), not a
+-- reader of its own: `$` pushes one (tex.web:21923), a braced subformula
+-- pushes another, and `fin_mlist` (tex.web:22210) turns a level back into a
+-- list.  The group code on the level says where the list goes: the formula
+-- itself, a nucleus, a script, a `\left` body or a `\mathchoice` branch.
+--
+-- Not modelled yet: the environments, which are format-level macros:
+-- `amsmath` expands a `matrix` to an `\halign`, and a format file is what
+-- defines `\begin`.  A formula that uses one reports an undefined control
+-- sequence rather than setting a wrong picture.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule AnInlineFormulaIsSplicedIntoTheList {
+    when: AFormulaIsSet(it, src, display)
+
+    requires:
+        TheFormulaIsInline(display)
+
+    ensures:
+        -- The atoms between the dollar signs are set at text style and
+        -- spliced into the current list, not packed into a box of their own
+        -- (`Finish math in text`, tex.web:22461), so the line breaker can
+        -- break in the formula.
+        TheFormulaIsSpliced(it, text_style)
+}
+
+rule ADisplayFormulaIsSetToo {
+    when: AFormulaIsSet(it, src, display)
+
+    requires:
+        TheFormulaIsDisplay(display)
+
+    ensures:
+        -- `$$...$$` sets the same list at display style; the second `$` of
+        -- each pair belongs to the shift, not to the body.  The box is a
+        -- line of its own in the vertical list, `\displaywidth` wide.
+        TheFormulaIsOneBox(it, display_style)
+}
+
+rule AMathCharNumberIsRead {
+    when: AMathCharNumberIsRead(it)
+
+    ensures:
+        -- `\mathchar<15-bit code>` (tex.web:5702) is the same packed number
+        -- a `\mathchardef` stores, read where it stands: class, family and
+        -- code in one, and one character in the list.
+        TheAtomHasThePackedClass(it)
+}
+
+rule AFormulaIsSurroundedByMathSurround {
+    when: AFormulaIsSet(it, src, display)
+
+    requires:
+        TheFormulaIsInline(display)
+
+    ensures:
+        -- `\mathsurround` is glue before and after the box, which is how a
+        -- document keeps its formulas off the words around them
+        -- (tex.web:22434).  A display line has no such glue.
+        TheFormulaIsSurroundedByGlue(it)
+}
+
+rule ADelimitedFractionCarriesItsPair {
+    when: ADelimitedFractionIsRead(it, command)
+
+    ensures:
+        -- `\overwithdelims`, `\atopwithdelims` and `\abovewithdelims`
+        -- scan their two delimiters before the bar takes the list so far as
+        -- the numerator (tex.web:22272); the pair surrounds the fraction.
+        TheFractionHasItsDelimiters(it)
+}
+
+rule AMkernIsReadInMathUnits {
+    when: AMkernIsRead(it, command)
+
+    ensures:
+        -- `\mkern<mudimen>` and `\mskip<muglue>` (tex.web:20565) hold a
+        -- number of math units; the conversion to scaled points happens when
+        -- the list is set, at the quad of the style in force (tex.web:18020).
+        TheSpaceIsInMathUnits(it)
+}
+
+rule ANonscriptDropsTheNextGlue {
+    when: ANonscriptIsRead(it, command)
+
+    ensures:
+        -- `\nonscript` (tex.web:5714) drops the glue after it when the list
+        -- is set at script size or scriptscript size, which is how a
+        -- relation's space disappears in a superscript.
+        TheNextGlueIsDropped(it)
+}
+
+rule AMatrixIsAnAlignmentInAVcenter {
+    when: AMatrixIsRead(it)
+
+    ensures:
+        -- plain.tex's `\\matrix` is `\\null\\,\\vcenter{\\ialign{...}}\\,`
+        -- (plain.tex:1093): every cell is set as `$##$`, the rows are an
+        -- `\\halign`, and the whole is centered on the axis.
+        TheMatrixIsACenteredAlignment(it)
+}
+
+rule ACasesIsABraceAroundItsAlignment {
+    when: ACasesIsRead(it)
+
+    ensures:
+        -- `\\cases` is `\\left\\{\\,\\vcenter{\\ialign{$##\\hfil$&\\quad##\\hfil...}}\\right.`
+        -- (plain.tex:1091): a left brace, the left-aligned entries, no right
+        -- delimiter.
+        TheCasesIsABraceAroundItsAlignment(it)
+}
+
+rule ADisplayAlignmentIsTheDisplay {
+    when: AFormulaIsSet(it, src, display)
+
+    requires:
+        TheFormulaIsDisplay(display)
+
+    ensures:
+        -- `\halign` as a displayed formula is the display itself: the
+        -- penalties and skips go around the alignment, and anything else the
+        -- display held is deleted (tex.web:15350, 22622).
+        TheAlignmentIsTheDisplay(it)
+}
+
+rule AHalignInAFormulaIsOneAtom {
+    when: AHalignIsReadInMath(it)
+
+    ensures:
+        -- `\halign` in math mode (tex.web:21680) reads its rows as text and
+        -- the packed alignment joins the formula as one ordinary atom.
+        TheAlignmentIsOneAtom(it)
+}
+
+rule AnUndefinedNameInAFormulaIsReported {
+    when: ANameIsReadInMath(it, cs)
+
+    requires:
+        TheNameHasNoMeaning(it, cs)
+
+    ensures:
+        -- A name the eqtb has no meaning for is TeX's "Undefined control
+        -- sequence": the main loop reports it and skips it, in a formula
+        -- as in text (tex.web:22220, 22915).
+        TheNameIsReported(it)
+}
+
+rule AVcenterCentersItsBox {
+    when: AVcenterIsRead(it, command)
+
+    ensures:
+        -- `\vcenter<spec>{...}` (tex.web:22112) packs its body as a vertical
+        -- list and puts the box back around the axis, so that the top and
+        -- the bottom are the same distance from it (`make_vcenter`,
+        -- tex.web:14455).
+        TheBoxIsCenteredOnTheAxis(it)
+}
+
+rule ABoxInAFormulaIsOneAtom {
+    when: ABoxIsReadInMath(it)
+
+    ensures:
+        -- `\hbox` and `\mbox` set their contents as text -- a space inside
+        -- is a space, not a dropped math space -- and the finished box joins
+        -- the mlist as one ordinary atom (tex.web:21883).
+        TheBoxIsOneAtom(it)
+}
+
+rule ADisplayTakesItsLineFromTheShape {
+    when: AFormulaIsSet(it, src, display)
+
+    requires:
+        TheFormulaIsDisplay(display)
+
+    ensures:
+        -- A display counts as three lines, so `\displaywidth` and
+        -- `\displayindent` are the width and the indent `\parshape` or
+        -- `\hangindent` give line `\prevgraf+2` (tex.web:21836).
+        TheFormulaUsesTheLineOfItsShape(it)
+}
+
+rule ADisplayBreaksTheParagraph {
+    when: AFormulaIsSet(it, src, display)
+
+    requires:
+        TheFormulaIsDisplay(display)
+
+    ensures:
+        -- The paragraph the display interrupts is cut into lines before the
+        -- display and the text after it starts a fresh paragraph, so the
+        -- display sits between `\predisplaypenalty` and
+        -- `\abovedisplayskip` above and `\postdisplaypenalty` and
+        -- `\belowdisplayskip` below (tex.web:21760, 22495, 22504).
+        TheParagraphIsBrokenAroundTheFormula(it)
+}
+
+rule AMathcharIsReadFromTheEqtb {
+    when: AMathCharIsRead(it, cs)
+
+    ensures:
+        -- A control sequence whose meaning is `MathChar` is class, family
+        -- and character in one 15-bit number (tex.web:13537); a `\chardef`
+        -- control sequence is read through its `\mathcode` entry.
+        TheAtomHasThePackedClass(it)
+}
+
+rule ASuperscriptIsAttachedToTheAtom {
+    when: AScriptIsRead(it, marker)
+
+    requires:
+        TheMarkerIsASuperscript(marker)
+
+    ensures:
+        -- `^` reads one field and attaches it to the atom at the tail,
+        -- making a dummy atom when the tail is not one.
+        TheFieldIsTheSuperscript(it)
+}
+
+rule ASubscriptIsAttachedToTheAtom {
+    when: AScriptIsRead(it, marker)
+
+    requires:
+        TheMarkerIsASubscript(marker)
+
+    ensures:
+        -- `_` does the same in the other slot.
+        TheFieldIsTheSubscript(it)
+}
+
+rule AGroupIsOneAtom {
+    when: AGroupIsRead(it, group)
+
+    ensures:
+        -- A braced group is a math list of its own and becomes one
+        -- ordinary atom, as `Nucleus::List` does in the standalone parser.
+        TheGroupBecomesOneAtom(it)
+}
+
+rule ABarTakesTheListSoFar {
+    when: ABarIsRead(it, command)
+
+    ensures:
+        -- `\over` takes everything before it in the list as the numerator
+        -- and everything after it as the denominator (tex.web:22210); the
+        -- result is one inner atom.
+        TheListSoFarIsTheNumerator(it)
+}
+
+rule AnAtopHasNoLine {
+    when: ABarIsRead(it, command)
+
+    requires:
+        TheBarIsAtop(command)
+
+    ensures:
+        -- `\atop` is the same with no line between the halves.
+        TheFractionHasNoRule(it)
+}
+
+rule AnAboveReadsItsThickness {
+    when: ABarIsRead(it, command)
+
+    requires:
+        TheBarIsAbove(command)
+
+    ensures:
+        -- `\above` reads a dimension and uses it as the thickness of the
+        -- line, in place of the extension font's default.
+        TheRuleHasTheWrittenThickness(it)
+}
+
+rule AStyleCommandChangesTheStyle {
+    when: AStyleCommandIsRead(it, command)
+
+    ensures:
+        -- The four style commands become `Item::Style`, which the
+        -- conversion applies to the atoms that follow.
+        TheFollowingAtomsUseTheNewStyle(it)
+}
+
+rule AGroupKeepsItsOwnBar {
+    when: AGroupIsRead(it, group)
+
+    ensures:
+        -- A group is a math list of its own: a bar inside it takes only
+        -- that group's atoms, not the list around it.
+        TheBarStopsAtTheGroup(it)
+}
+
+rule ALeftRightPairIsOneAtom {
+    when: ALeftRightIsRead(it, command)
+
+    ensures:
+        -- `\left` and `\right` read two delimiters and the list between
+        -- them, and make one inner atom (tex.web:22369); the delimiters are
+        -- sized by the body alone.
+        ThePairIsOneInnerAtom(it)
+}
+
+rule ANullDelimiterIsReadAsNull {
+    when: ADelimiterIsRead(it, token)
+
+    requires:
+        TheTokenNamesNoDelimiter(token)
+
+    ensures:
+        -- `.` names no character, so it becomes the null delimiter: a box
+        -- as wide as `\nulldelimiterspace` with nothing in it.
+        TheDelimiterDrawsNothing(it)
+}
+
+rule ARadicalReadsItsNucleus {
+    when: ARadicalIsRead(it, command)
+
+    ensures:
+        -- `\radical<27-bit code>` scans the sign's code and one nucleus
+        -- (tex.web:23036); `prelum-math` sets the body under the square
+        -- root sign, which is the one `\sqrt` names.
+        TheNucleusGoesUnderTheSign(it)
+}
+
+rule ALimitsControlPlacesTheScripts {
+    when: ALimitsControlIsRead(it, command)
+
+    ensures:
+        -- `\limits` and `\nolimits` set the `limits` field of the
+        -- operator at the tail; with `\limits` the scripts are stacked
+        -- even in text style (tex.web:21962).
+        TheOperatorStacksItsScripts(it)
+}
+
+rule AMathaccentCoversItsNucleus {
+    when: AMathaccentIsRead(it, command)
+
+    ensures:
+        -- `\mathaccent<15-bit code>` reads the accent character and one
+        -- nucleus (tex.web:5700); `\hat` and the rest of plain.tex's
+        -- accents are definitions of it.
+        TheAccentCoversTheNucleus(it)
+}
+
+rule AMathchoiceTakesTheBranchOfTheStyle {
+    when: AMathchoiceIsRead(it, command)
+
+    ensures:
+        -- `\mathchoice` reads four braced mlists (tex.web:5704) and the
+        -- conversion picks the one for the current style.
+        TheChosenBranchIsUsed(it)
+}
+
+rule AMathCompSetsTheClassOfOneField {
+    when: AMathCompIsRead(it, command)
+
+    ensures:
+        -- `\mathord`, `\mathop`, `\mathbin`, `\mathrel`, `\mathopen`,
+        -- `\mathclose`, `\mathpunct` and `\mathinner` are one command code
+        -- that carries its noad type (tex.web:21968); the field that
+        -- follows is the nucleus, and the class decides the spacing.
+        TheFieldHasTheClass(it)
+}
+
+rule AnOverlineMarksOneField {
+    when: ALineCommandIsRead(it, command)
+
+    ensures:
+        -- `\overline` and `\underline` are `math_comp` too, with the noad
+        -- that carries a rule above or below the field (tex.web:21968).
+        TheFieldIsMarked(it)
+}
+
+rule ADisplayLimitsIsTheOperatorsOwnPlacement {
+    when: ADisplayLimitsIsRead(it, command)
+
+    ensures:
+        -- `\displaylimits` sets the `limits` field back to `normal`, undoing
+        -- a `\limits` (tex.web:21968).
+        TheScriptsFollowTheOperatorsClass(it)
+}
+
+rule AnEqNoNumbersTheDisplay {
+    when: AnEqNoIsRead(it, command, display)
+
+    requires:
+        TheFormulaIsDisplay(display)
+
+    ensures:
+        -- `\eqno` and `\leqno` move the list read so far into the body of
+        -- the display and start the number, which runs to the `$$` that
+        -- closes the formula (tex.web:21745).  The number is set in a box
+        -- `\displaywidth` wide, beyond the formula or before it
+        -- (tex.web:22592).
+        TheNumberIsSetBesideTheFormula(it)
+}
+
+rule AnEqNoOutsideADisplayIsAnError {
+    when: AnEqNoIsRead(it, command, display)
+
+    requires:
+        TheFormulaIsInline(display)
+
+    ensures:
+        -- Only a display line has an equation number to place; an inline
+        -- formula refuses the command rather than numbering the paragraph
+        -- (tex.web:21730).
+        TheFormulaIsRefused(it)
+}
+
+rule AnEmptyFormulaIsAnEmptyBox {
+    when: AFormulaIsSet(it, src, display)
+
+    requires:
+        TheFormulaIsEmpty(src)
+
+    ensures:
+        -- `$$$$` sets an empty horizontal box, not nothing: the paragraph
+        -- still gets the box the display formula would have made.
+        TheBoxIsEmpty(it)
+}
+
+rule ARuleInAFormulaJoinsTheMlist {
+    when: ARuleCommandIsSeenInAFormula(it, kind)
+
+    ensures:
+        -- `mmode+vrule` appends scan_rule_spec's node to the mlist itself
+        -- (tex.web:20519), not to a node list: a math level's list of nodes
+        -- is not the formula.  mlist_to_hlist copies it into the hlist, where
+        -- its height and depth count towards the formula's (tex.web:14360),
+        -- and it leaves the class of the preceding atom alone (tex.web:14950).
+        -- This is what makes a strut such as LaTeX's \@xargarraycr set the
+        -- depth of an array row.
+        TheRuleIsInTheFormula(it)
+}
+
+rule AVcenterGroupKeepsItsBox {
+    when: AMathGroupCloses(it, list)
+
+    requires:
+        TheGroupHoldsOneVcenter(it, list)
+
+    ensures:
+        -- Braces around a single ord noad disappear (tex.web:22331), but a
+        -- \vcenter is a vcenter_noad, not an ord noad: its group stays a
+        -- sub_mlist and becomes an hbox around the centered box.  Treating
+        -- the port's Ord/VCenter atom as an ord noad flattens the group and
+        -- loses that box, so an array in `{...}` inside a formula is one
+        -- push/pop short of pdfTeX's DVI.
+        TheGroupIsAnHboxAroundTheVcenter(it)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- P1. The two halves.  The interpreter owns the tokens, the eqtb and the
+--     current list; `prelum-math` owns the classes, the spacing table and
+--     the styles.  The interpreter's half is the `mmode` cases of
+--     `main_control` (`scan_math`, tex.web:21884, which reads one field), and
+--     `mlist_to_hlist` is the other.
+--
+-- P2. The parameters.  `\thinmuskip` and its two relatives, `\scriptspace`,
+--     `\nulldelimiterspace`, `\delimiterfactor` and `\delimitershortfall`
+--     come from the eqtb, so a document's own values are what the formula
+--     sees.  `Interpreter::plain` now assigns plain.tex's values for them.
+--
+-- P3. The fonts.  `\textfont`, `\scriptfont` and `\scriptscriptfont` are
+--     read through `MathFonts`, so a formula uses the three tables the
+--     document set up; a family with no font sets nothing, as in TeX.
+--
+-- P4. The skips.  The paragraph before a display is broken first, and the
+--     width its last line reaches plus two ems is `\predisplaysize`
+--     (tex.web:21781).  If that line reaches past the display's left edge,
+--     or the equation number is on the left, the display takes
+--     `\abovedisplayskip` and `\belowdisplayskip`; otherwise it takes the
+--     short pair (tex.web:22580).  A line whose stretched glue comes before
+--     its last visible box has no natural width to speak of, so
+--     `\predisplaysize` is `\maxdimen` and the full skips follow.
+
+--
+-- P5. The line.  `\parshape` and `\hangindent` decide the display's width
+--     and indent, taken from line `\prevgraf+2` because a display counts as
+--     three lines (tex.web:21836).  With neither set, the line is `\hsize`
+--     wide and starts at the margin.
+
+--
+-- P6. The nest.  A braced group, a script field and a `\left` body are
+--     levels of the same nest as a box: `push_math` pushes one
+--     (tex.web:21923), and `handle_right_brace` (tex.web:20716) calls
+--     `fin_mlist` on whichever group code is innermost.  So a box, an
+--     assignment, a definition or an alignment inside any of them runs in
+--     the interpreter's main loop like any other token, and a
+--     `\bgroup`/`\egroup` pair emitted by a macro closes the group it
+--     opened: `{\hbox{...}}`, `\left\{\vcenter{...}\right.` and
+--     `$f'(x)$` all work as a consequence.  An undefined name is reported as
+--     "Undefined control sequence" and skipped.
+
+rule AMiddleJoinsTheOpenPair {
+    when: AMiddleIsRead(it, delimiter)
+
+    requires:
+        ALeftPairIsOpen(it)
+
+    ensures:
+        -- e-TeX's `\middle` (etex.ch:3769) puts one more delimiter in the
+        -- `\left` group that is open; mlist_to_hlist sizes it with the same
+        -- delta as the pair, from the body's maximum height and depth.
+        TheDelimiterJoinsThePair(it)
+}
+
+rule AMiddleWithoutAPairIsReported {
+    when: AMiddleIsRead(it, delimiter)
+
+    requires:
+        NoLeftPairIsOpen(it)
+
+    ensures:
+        -- `\middle` with no `\left` is "Extra \middle": TeX ignores the
+        -- delimiter and says so (etex.ch:2637).
+        TheExtraMiddleIsReported(it)
+}
+
+rule AFormulaNeedsItsMathFonts {
+    when: MathIsClosed(it)
+
+    requires:
+        ANeededFontIsMissing(it)
+
+    ensures:
+        -- Family 2 must have the 22 `\fontdimen` values of a symbol font
+        -- and family 3 the 13 of an extension font, in every size; TeX
+        -- says which set is short, drops the formula, and sets an empty
+        -- box instead (tex.web:22435, 22445).
+        TheMissingFontsAreReported(it)
+        TheFormulaIsDeleted(it)
+}

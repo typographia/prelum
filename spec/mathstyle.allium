@@ -1,0 +1,119 @@
+-- allium: 3
+-- Prelum L3 — math styles and the sizes they select.
+--
+-- Reference: the four style values (tex.web:13568), the five style-changing
+-- macros (tex.web:13855) and @<Set up the values of |cur_size| and |cur_mu|@>
+-- (tex.web:13862).
+--
+-- TeX packs a math style into one small number: the size is the number
+-- divided by two and the cramped bit is its parity.  display=0, text=2,
+-- script=4, script_script=6, and adding 1 cramps the style.  A caller never
+-- sees the number; it sees a size and a cramped flag, and this spec is the
+-- algebra over that pair.
+--
+-- Not modelled here, and specified in prose instead:
+--   * cur_mu, the size of one math unit, which is a parameter of the symbol
+--     font at the current size and belongs with the fonts;
+--   * \displaystyle and the other three commands, which the interpreter
+--     executes.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule ADisplayStyleSelectsTheTextSize {
+    when: AStyleIsChosen(it, style)
+
+    requires:
+        TheSizeIsDisplayOrText(style)
+
+    ensures:
+        -- tex.web:13863: if cur_style<script_style then cur_size:=text_size.
+        TheSizeOf(style) = Text
+}
+
+rule AScriptStyleSelectsTheScriptSize {
+    when: AStyleIsChosen(it, style)
+
+    requires:
+        TheSizeIsScript(style)
+
+    ensures:
+        -- The script size is the table after text_size.
+        TheSizeOf(style) = Script
+}
+
+rule AScriptScriptStyleSelectsTheScriptScriptSize {
+    when: AStyleIsChosen(it, style)
+
+    requires:
+        TheSizeIsScriptScript(style)
+
+    ensures:
+        -- 16*((cur_style-text_style) div 2): the third table.
+        TheSizeOf(style) = ScriptScript
+}
+
+rule ACrampedStyleKeepsItsSize {
+    when: AStyleIsCramped(it, style)
+
+    ensures:
+        -- cramped_style(#)=2*(# div 2)+cramped clears the parity bit and
+        -- sets it again, so only the flag changes.
+        TheSizeOf(Cramped(style)) = TheSizeOf(style)
+        TheStyleIsCramped(Cramped(style))
+}
+
+rule ASuperscriptIsSmaller {
+    when: ASuperscriptIsAttached(it, style)
+
+    ensures:
+        -- sup_style(#)=2*(# div 4)+script_style+(# mod 2): a display or text
+        -- superscript is script size, a script one is script_script, and the
+        -- cramped bit is inherited.
+        TheSizeOf(SuperscriptStyle(style)) = TheSuperscriptSizeOf(style)
+        TheCrampingOf(SuperscriptStyle(style)) = TheCrampingOf(style)
+}
+
+rule ASubscriptIsSmallerAndCramped {
+    when: ASubscriptIsAttached(it, style)
+
+    ensures:
+        -- sub_style(#)=2*(# div 4)+script_style+cramped: the same size as a
+        -- superscript, and always cramped.
+        TheSizeOf(SubscriptStyle(style)) = TheSuperscriptSizeOf(style)
+        TheStyleIsCramped(SubscriptStyle(style))
+}
+
+rule ANumeratorIsSmaller {
+    when: AFractionIsSet(it, style)
+
+    ensures:
+        -- num_style(#)=#+2-2*(# div 6): a display fraction's parts are text
+        -- size, a text fraction's are script, and a script_script fraction
+        -- stays script_script.
+        TheSizeOf(NumeratorStyle(style)) = TheNumeratorSizeOf(style)
+        TheCrampingOf(NumeratorStyle(style)) = TheCrampingOf(style)
+}
+
+rule ADenominatorIsSmallerAndCramped {
+    when: AFractionIsSet(it, style)
+
+    ensures:
+        -- denom_style(#)=2*(# div 2)+cramped+2-2*(# div 6).
+        TheSizeOf(DenominatorStyle(style)) = TheNumeratorSizeOf(style)
+        TheStyleIsCramped(DenominatorStyle(style))
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- S1. Why a size and a flag.  TeX's encoding is an optimisation: the style is
+--     a small number so it fits in a noad field.  Splitting it into a size
+--     and a flag loses nothing, because every macro in tex.web:13855 is
+--     written in terms of the parity bit and the number divided by two.
+--
+-- S2. The four sizes are three tables.  display and text share text_size;
+--     script and script_script have one table each.  A cramped style never
+--     changes the table.

@@ -1,0 +1,82 @@
+-- allium: 3
+-- Prelum L3 — `\phantom` and its family.
+--
+-- Reference: plain TeX's `ph@nt`, `finph@nt` and `smash`
+-- (plain.tex:1024).  These are boxes, not noads: TeX builds an empty box
+-- and copies over only the dimensions the command asks for.  `\smash`
+-- keeps the ink and hides its height and depth instead.
+--
+-- `mathstrut` is `\vphantom(`, a strut with the height and depth of a
+-- parenthesis and no width, used to keep the lines of an alignment even.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule APhantomKeepsTheDimensionsOfItsBody {
+    when: APhantomIsSet(it, atom, style)
+
+    ensures:
+        -- The body is set at the style of the formula, and an empty box
+        -- takes its width, height and depth (plain.tex:1031).
+        TheBoxHasTheBodysDimensions(it)
+        TheBoxIsEmpty(it)
+}
+
+rule AnHphantomKeepsOnlyTheWidth {
+    when: APhantomIsSet(it, atom, style)
+
+    ensures:
+        -- `finph@nt` copies only the width when `\h@` is true, so the
+        -- height and depth are zero.
+        OnlyTheWidthSurvives(it)
+}
+
+rule AVphantomKeepsOnlyTheHeight {
+    when: APhantomIsSet(it, atom, style)
+
+    ensures:
+        -- With `\v@` true the height and depth are copied and the width is
+        -- left at zero.
+        OnlyTheHeightSurvives(it)
+}
+
+rule ASmashKeepsTheInkButHidesTheHeight {
+    when: APhantomIsSet(it, atom, style)
+
+    ensures:
+        -- `\smash` keeps the box's list and sets its height and depth to
+        -- zero, so the ink is drawn but takes no vertical room
+        -- (plain.tex:1042).
+        TheInkStaysAndTheHeightGoes(it)
+}
+
+rule AMathstrutIsTheHeightOfAParenthesis {
+    when: AMathstrutIsRead(it, command)
+
+    ensures:
+        -- `\mathstrut` is `\vphantom(` with no argument of its own
+        -- (plain.tex:1034).
+        TheStrutIsAVphantomOfAParenthesis(it)
+}
+
+rule APhantomIsReadAsOneOrdinaryAtom {
+    when: APhantomIsRead(it, command)
+
+    ensures:
+        -- Each command reads one argument and makes one ordinary atom; a
+        -- missing argument is an error with its byte offset.
+        ThePhantomIsOneOrdinaryAtom(it)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- P1. The contents.  The phantom box is empty: its list has no nodes.
+--     Keeping the ink would draw the word twice, once invisible and once
+--     on top of the following material; only `\smash` keeps it.
+--
+-- P2. The style.  The body is a math list set at the style of the formula,
+--     so a phantom inside a script takes its dimensions from script-size
+--     material.

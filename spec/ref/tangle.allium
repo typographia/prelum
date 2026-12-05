@@ -1,0 +1,59 @@
+-- allium: 3
+-- Reference model: tangle — the program that turns tex.web into tex.p.
+--
+-- `web2rust` reads the output of `tangle`, not `tex.web`, so the shape of that
+-- output is an input to this project: where a module's text lands, what
+-- happens to an `@d` macro, and where the program body ends.  Each rule here
+-- is checked by running the real `tangle` on the pinned `tex.web`
+-- (`tools/prelum-refgate`).
+--
+-- Source of record: `refs/engines/texlive-source/texk/web2c/tangle.web` for
+-- the rules, and `tex.web` for the input they are checked against.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule AReferencedModuleIsInlinedAtEachUse {
+    when: AModuleIsReferenced(r, module)
+
+    requires:
+        TheModuleIsReferencedMoreThanOnce(r, module)
+
+    ensures:
+        -- tangle copies the body of the referenced module at the point of
+        -- reference instead of emitting a call, so one module can appear many
+        -- times: a module's replacement text is expanded where the module is
+        -- named, exactly as a macro's is (tangle.web:1260).  In `tex.p` module
+        -- 404 opens eight times and there are 1,286 open markers for 1,234
+        -- distinct modules.  A reader that assumed one occurrence per module
+        -- would count the file wrong, and a test that expected a module
+        -- number to be unique would fail.
+        TheModuleBodyAppearsAtEachUse(r, module)
+}
+
+rule AMacroIsExpandedAtItsUse {
+    when: AMacroIsUsed(r, macro)
+
+    ensures:
+        -- `@d` defines a macro, and tangle expands it textually: `tex.p`
+        -- contains `goto 13` where `tex.web` says `goto move_past`, and not
+        -- one `#define`.  A macro and a module are both replacement texts to
+        -- tangle, and it writes neither (tangle.web:1042).  The macro table
+        -- therefore has to be read from `tex.web`; it cannot be recovered
+        -- from the tangled program.
+        TheMacroTextAppearsInstead(r, macro)
+        NoDefinitionIsWritten(r, macro)
+}
+
+rule TheProgramEndsTheFile {
+    when: AFileIsTangled(r)
+
+    ensures:
+        -- Pascal needs its declarations first, so tangle writes the program
+        -- body after every routine and the file ends with the program's
+        -- `end.` followed by the marker of the module that holds it
+        -- (`end.{:1332}` in `tex.p`).  A parser may therefore treat
+        -- everything before the last block as declarations.
+        TheLastStatementIsTheProgramEnd(r)
+}

@@ -1,0 +1,206 @@
+-- allium: 3
+-- Prelum L1 — the register file.
+--
+-- Reference: tex.web:8618 (scan_eight_bit_int), 8707 (scan_int), 8843
+-- (scan_dimen), 2189 (round_decimals), 2299 (xn_over_d), and the \count and
+-- \dimen primitives in prefixed_command.
+--
+-- Registers are the first thing TeX can change that is not a meaning: a
+-- \count0 assignment changes a number, not a control sequence.  They live in
+-- the eqtb because the save stack restores them the same way it restores
+-- meanings, and because \global has to reach both.
+--
+-- Not modelled here, and specified in prose below instead:
+--   * glue and token registers (\skip, \muskip, \toks);
+--   * \the and \showthe, which need the printer;
+--   * arithmetic (\advance, \multiply, \divide).
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule CountAssignmentTakesEffect {
+    when: CountAssigned(it, i, v)
+
+    requires:
+        true
+
+    ensures:
+        -- The register holds the scanned value.
+        CountValue(it, i) = v
+}
+
+rule CountAssignmentIsLocal {
+    when: GroupEnded(it)
+
+    requires:
+        ACountWasAssignedInThisGroup(it, i)
+
+    ensures:
+        -- The save stack holds the old value, so the register is back to it.
+        CountValue(it, i) = CountValueBeforeAssignment(it, i)
+}
+
+rule GlobalCountSurvivesTheGroup {
+    when: GroupEnded(it)
+
+    requires:
+        AGlobalCountWasAssignedInThisGroup(it, i)
+
+    ensures:
+        -- \global writes through the save stack, as it does for meanings.
+        CountValue(it, i) = TheAssignedValue(it, i)
+}
+
+rule CountDefAliasesARegister {
+    when: CountDefExecuted(it, cs, i)
+
+    requires:
+        true
+
+    ensures:
+        -- \countdef\c=3 makes \c mean \count3, so assigning to \c writes
+        -- slot 3 and slot 3 alone.
+        MeaningOf(it, cs) = count_register(i)
+}
+
+rule DimenAssignmentTakesEffect {
+    when: DimenAssigned(it, i, v)
+
+    requires:
+        true
+
+    ensures:
+        -- The value is in scaled points: 2^16 per point.
+        DimenValue(it, i) = v
+}
+
+rule DimenUnitConversionIsExact {
+    when: DimenAssigned(it, i, v)
+
+    requires:
+        TheValueWasANumberAndAUnit(it)
+
+    ensures:
+        -- The ratios are tex.web:9013: 1in is 7227/100 pt, 1cm is 7227/254,
+        -- 1bp is 7227/7200, 1dd is 1238/1157, 1cc is 14856/1157.  So 1in is
+        -- 4736286sp and 1sp is 1.
+        v = ConvertedToScaledPoints(it)
+}
+
+rule DimenAcceptsARegisterAsItsValue {
+    when: DimenAssigned(it, i, v)
+
+    requires:
+        TheValueWasARegister(j)
+
+    ensures:
+        -- \dimen1=\dimen0 copies the value; a leading minus negates it.
+        v = SignedDimenValue(it, j)
+}
+
+rule ADimensionUnitMayBeAnInternal {
+    when: DimenAssigned(it, i, v)
+
+    requires:
+        TheUnitWasAnInternalQuantity(it)
+
+    ensures:
+        -- scan_dimen takes any internal quantity as the unit (tex.web:8963),
+        -- so \dimen0=2pt \vskip 2\dimen0 is 4pt, and an integer internal
+        -- is that many points: \count0=3 \vskip 2\count0 is 6pt.  The
+        -- fractional part is nx_plus_y (tex.web:8977).
+        v = TheNumberTimesTheUnit(it)
+}
+
+rule AnInternalUnitTruncatesTheFraction {
+    when: DimenAssigned(it, i, v)
+
+    requires:
+        TheUnitWasAnInternalQuantity(it)
+        TheNumberHasAFraction(it)
+
+    ensures:
+        -- nx_plus_y adds the whole units to xn_over_d of the fraction, and
+        -- xn_over_d truncates: 0.01001 of a 1.001pt unit is 656sp, not 657
+        -- (tex.web:8977).
+        v = TheNumberTimesTheUnitTruncated(it)
+}
+
+rule DimenIsClampedWhenTooLarge {
+    when: DimenAssigned(it, i, v)
+
+    requires:
+        TheValueIsAtLeast2ToThe30(it)
+
+    ensures:
+        -- TeX reports "Dimension too large" and uses max_dimen.
+        Reported(it, "Dimension too large")
+        v = 1073741823
+}
+
+rule BadRegisterCodeBecomesZero {
+    when: RegisterNumberScanned(it, n)
+
+    requires:
+        n < 0 or n > 32767
+
+    ensures:
+        -- "I changed this one to zero" (tex.web:8624): the assignment goes
+        -- ahead on register 0 instead of being abandoned.  The bound is
+        -- `max_reg_num` (pdftex.web:39416): 255 in compatibility mode and
+        -- 32767 in the extended mode this engine implements, which is why
+        -- LaTeX's `\count256` works.
+        n = 0
+        Reported(it, "Bad register code")
+}
+
+rule DimensionAcceptsACommaAsTheDecimalPoint {
+    when: DimenAssigned(it, i, v)
+
+    requires:
+        TheValueWasWrittenWithAComma(it)
+
+    ensures:
+        -- \`,\` is a decimal point, not a digit separator
+        -- (continental_point_token, tex.web:8689): 1,5pt is 1.5pt, and ,5pt is
+        -- 0.5pt because a leading point means zero.
+        v = TheValueWithAPointInstead(it)
+}
+
+rule ACountIsReadAsPoints {
+    when: DimenAssigned(it, i, v)
+
+    requires:
+        TheValueWasAnIntegerRegister(j)
+        NoUnitFollows(it)
+
+    ensures:
+        -- scan_dimen scans an integer first, so an integer is a number of
+        -- units, and a dimension register is the only thing that needs no
+        -- unit (tex.web:8849).  With none written, TeX reports "Illegal unit
+        -- of measure (pt inserted)" and uses points: \dimen0=\count0 with
+        -- \count0=1 is 1pt, not one scaled point.  \chardef and
+        -- \mathchardef make integers the same way.
+        Reported(it, "Illegal unit of measure")
+        v = TheIntegerValue(it, j) * 65536
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- R1. Missing numbers.  scan_int reports and yields zero (tex.web:8803), so
+--     \count0= followed by a non-number assigns 0.  That rule is stated in
+--     spec/interp.allium because it belongs to the scanner, not the registers.
+--
+-- R2. Glue.  \skip is specified in spec/glue.allium; \muskip needs the mu
+--     unit and the math processor.  Token registers are in spec/toks.allium.
+--
+-- R3. Printing.  \the and \showthe need print_scaled (tex.web:2211), which
+--     rounds to five decimal places and prints at least one digit after the
+--     point.  Until it exists a register can only be read from Rust, which is
+--     what the tests do.
+--
+-- R4. Arithmetic.  \advance, \multiply and \divide are in
+--     spec/arithmetic.allium.

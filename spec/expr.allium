@@ -1,0 +1,137 @@
+-- allium: 3
+-- Prelum L1 — e-TeX's expressions: \numexpr, \dimexpr, \glueexpr and
+-- \muexpr.
+--
+-- Reference: scan_expr (etex.ch:5006) and the subroutines it uses:
+-- add_or_sub (etex.ch:5196), quotient (etex.ch:5336), fract (etex.ch:5366),
+-- and the term and factor scanners (etex.ch:5305, 5083).
+--
+-- Why it exists: every modern package computes with these.  A width such as
+-- \dimexpr\linewidth-2\parindent\relax is the only way to say "this width
+-- minus that one" without a register, and expl3 is built on them.
+--
+-- The grammar is
+--   expr   := term (('+'|'-') term)*
+--   term   := factor (('*'|'/') factor)*
+--   factor := '(' expr ')' | <a value of the expression's own level>
+-- The first factor of every term has the expression's level, and the factor
+-- of a '*' or '/' is an integer.  An expression ends at \relax, which is
+-- consumed, at ')', or at the first token that is not an operator, which is
+-- put back.
+--
+-- Not modelled here, and specified in prose instead:
+--   * the depth limit, which TeX counts in expand_depth and this engine
+--     counts in EXPR_DEPTH;
+--   * the terminal's reaction to the overflow report, which is the driver's.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule AnExpressionAddsAndSubtracts {
+    when: ExpressionScanned(it, level)
+
+    requires:
+        true
+
+    ensures:
+        -- + and - are left associative: 5-2-1 is 2, not 4.
+        TheOperatorsAreAppliedLeftToRight(it)
+}
+
+rule AnExpressionMultipliesAndDivides {
+    when: ExpressionScanned(it, level)
+
+    requires:
+        TheExpressionHasAProduct(it)
+
+    ensures:
+        -- A division rounds to the nearest integer, half away from zero:
+        -- 7/2 is 4 and -7/2 is -4 (quotient, etex.ch:5336).
+        TheProductIsRoundedToNearest(it)
+}
+
+rule AMultiplicationFollowedByADivisionRoundsOnce {
+    when: ExpressionScanned(it, level)
+
+    requires:
+        TheExpressionMultipliesThenDivides(it)
+
+    ensures:
+        -- t*n/d is computed in one step (fract, etex.ch:5366), so a
+        -- dimension is not multiplied into an overflow first: 8000pt*1000/1000
+        -- is 8000pt, where the two steps separately would be out of range.
+        TheScaleIsComputedInOneStep(it)
+}
+
+rule ParenthesesGroupAnExpression {
+    when: ExpressionScanned(it, level)
+
+    requires:
+        TheExpressionHasParentheses(it)
+
+    ensures:
+        -- The subexpression is one factor: (1+2)*3 is 9, where 1+2*3 is 7.
+        TheParenthesizedPartIsOneFactor(it)
+}
+
+rule TheResultKeepsTheLevelOfTheExpression {
+    when: ExpressionScanned(it, level)
+
+    ensures:
+        -- \dimexpr prints with pt, \muexpr with mu, and \glueexpr keeps the
+        -- orders of its terms (etex.ch:5210).
+        TheResultHasTheLevelsUnit(it)
+}
+
+rule AnOverflowIsReportedAndTheResultIsZero {
+    when: ExpressionScanned(it, level)
+
+    requires:
+        TheExpressionOverflows(it)
+
+    ensures:
+        -- One "Arithmetic overflow", and the value is zero (etex.ch:5015).
+        TheOverflowIsReportedOnce(it)
+        TheResultIsZero(it)
+}
+
+rule TheExpressionEndsAtRelax {
+    when: ExpressionScanned(it, level)
+
+    requires:
+        TheExpressionEndsAtARelax(it)
+
+    ensures:
+        -- \relax ends the expression and is consumed, so the token after it
+        -- is read next; any other token ends it and is put back
+        -- (etex.ch:5065).
+        TheRelaxIsConsumed(it)
+}
+
+rule AnExpressionIsOnlyAValue {
+    when: ExpressionScanned(it, level)
+
+    requires:
+        TheExpressionIsUsedAsACommand(it)
+
+    ensures:
+        -- Each scanner is a last_item, so TeX reads it only where a value is
+        -- wanted: as a command it is refused, in the mode it was used in,
+        -- and it reads nothing (tex.web:20430).
+        TheModeRefusesTheExpression(it)
+}
+
+rule AnExpressionIsAUnitOfMeasurement {
+    when: DimensionScanned(it, value)
+
+    requires:
+        TheUnitIsAnExpression(it)
+
+    ensures:
+        -- Every internal quantity is a unit, so `2\dimexpr4pt\relax` is
+        -- eight points: `scan_dimen` reads the expression where it looks
+        -- for `em` and `ex` (tex.web:8965, the
+        -- `min_internal..max_internal` range).
+        TheValueIsTheNumberTimesTheExpression(it)
+}

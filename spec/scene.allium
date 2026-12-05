@@ -1,0 +1,136 @@
+-- allium: 3
+-- Prelum L3 — the scene: a page's box list as a flat, ordered list of ops.
+--
+-- Reference: `docs/07-spec.md` 6.3, which fixes the five rules of the IR, and
+-- 6.4, which says bounds are logical and ink.
+--
+-- The box list is what the layout produced; the scene is what a renderer
+-- draws.  The difference is that the box list is a tree with relative
+-- positions and the scene is a flat list with absolute ones, so the walk is
+-- the only place that knows where anything is.
+--
+-- The scene is also where TeX's coordinate system stops: the origin is the
+-- page's top left corner and y grows downwards, because that is what SVG, PDF
+-- and every other target expect.  Doing the flip here, once, keeps it out of
+-- the writers.
+--
+-- Not modelled here, and specified in prose instead:
+--   * anchors, annotations, layers and links, which need the whatsit nodes;
+--   * glyph outlines, which need a font program and are the writer's
+--     `--outlines` mode;
+--   * the source spans themselves: the box list does not carry them yet, so
+--     every op is written with the synthetic span.  The field is in the IR so
+--     that the provenance slice changes no consumer.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule TheSceneFollowsTheListOrder {
+    when: ABoxListIsWalked(it)
+
+    ensures:
+        -- A box emits no op of its own: its contents are emitted where the
+        -- box is, so the scene is the box list read left to right and top to
+        -- bottom, and nothing is reordered or deduplicated.
+        EveryOpAppearsInListOrder(it)
+}
+
+rule AShapeKeepsItsKind {
+    when: ARuleIsWalked(it, rule)
+
+    ensures:
+        -- A rule becomes a rect with its own geometry.  It is not lowered to
+        -- a path: the shape kind is part of the product surface, and byte
+        -- parity needs the element the reference emits.
+        TheRuleBecomesARect(it, rule)
+}
+
+rule TextCarriesResolvedMetrics {
+    when: AGlyphIsWalked(it, glyph)
+
+    ensures:
+        -- The advance is the width the layout gave the glyph, after any
+        -- ligature or kern; nothing downstream measures a font.
+        TheGlyphCarriesItsAdvance(it, glyph)
+        TheRunCarriesTheSumOfItsAdvances(it)
+}
+
+rule AGlueMovesTheCursor {
+    when: AGlueIsWalked(it, glue)
+
+    ensures:
+        -- The cursor moves by the width the enclosing box's setting gives the
+        -- glue, not by its natural width: a stretched page really is taller.
+        TheCursorMovesByTheSetWidth(it, glue)
+        NoOpIsEmittedForAGlue(it)
+}
+
+rule AKernMovesTheCursor {
+    when: AKernIsWalked(it, kern)
+
+    ensures:
+        TheCursorMovesByTheKernWidth(it, kern)
+        -- A kern is a gap between two glyphs, so it ends the run: the ops on
+        -- either side are separate text elements with the gap between them.
+        TheKernEndsTheTextRun(it)
+}
+
+rule ARunIsConsecutiveGlyphsOfOneFont {
+    when: TwoGlyphsMeetInAList(it)
+
+    ensures:
+        -- One font, one baseline, nothing between them: one op.  A font
+        -- change, a kern, a glue, a rule or a box starts a new one.
+        TheyShareOneTextOpWhenNothingSeparatesThem(it)
+}
+
+rule ThePageStartsAtItsTopLeft {
+    when: APageIsWalked(it, page)
+
+    ensures:
+        -- The origin is the top left corner, so the first line's baseline is
+        -- as far down as the page box is tall.
+        TheTopOfThePageIsZero(it)
+        ABaselineIsAsFarDownAsTheBoxIsTall(it, page)
+}
+
+rule AFontIsEnteredOnFirstUse {
+    when: AGlyphOfAFontIsWalked(it, font)
+
+    ensures:
+        -- Scene font identifiers are dense and assigned on first use, so a
+        -- page that uses one font has one entry however many glyphs it has.
+        TheFontTableHasOneEntryPerFont(it)
+}
+
+rule EveryOpCarriesItsSpan {
+    when: AnOpIsEmitted(it, op)
+
+    ensures:
+        -- The provenance is a field of the op, not a side table, so it cannot
+        -- be lost by a consumer that copies ops around.
+        TheOpCarriesASpan(it, op)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- P1. The cursor.  The walk keeps one position: x in a horizontal list, y in
+--     a vertical list.  A box moves the cursor by its height plus its depth
+--     and its contents are walked from the box's own top or baseline, so the
+--     tree becomes absolute coordinates without a second pass.
+--
+-- P2. The flip.  A vertical list is walked downwards from zero, so no
+--     coordinate is ever negated.  A horizontal list is walked along a
+--     baseline that is already a downward coordinate.
+--
+-- P3. Shifts.  In a vertical list a box's shift moves it right; in a
+--     horizontal list it moves it up.  The shift is applied to the box's own
+--     position, never to its contents, which keeps the walk local.
+--
+-- P4. What is missing.  A discretionary node that survived into a packed list
+--     is walked through its replace list, because that is the material a
+--     renderer would draw.  Leaders, whatsits, marks and insertions are not
+--     modelled; they arrive with the primitives that create them.

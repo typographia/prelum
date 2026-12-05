@@ -1,0 +1,191 @@
+-- allium: 3
+-- Prelum L2 — OpenType fonts: the container, the metrics, the two outline
+-- formats and the pen.
+--
+-- Reference: OpenType 1.9 (the `head`, `hhea`, `hmtx`, `maxp`, `cmap`, `post`,
+-- `loca` and `glyf` tables), the CFF specification (Adobe TN 5176) and the
+-- Type 2 charstring format (Adobe TN 5177).  `docs/07-spec.md` 5.2 makes
+-- OpenType the outline source: a TFM has metrics and nothing else, and the
+-- shapes are in an sfnt.
+--
+-- Two programs live in one container.  A TrueType font draws with quadratic
+-- contours in `glyf`, a CFF font draws with a stack language in `CFF `, and
+-- the tables around them are the same.  A reader that knows both can read
+-- either, and the caller does not have to know which it has.
+--
+-- A glyph is named twice over: `cmap` says which glyph a character is, and
+-- `post` (or the CFF charset) says what the glyph is called.  TeX's codes are
+-- encoding slots, so the name is the bridge: code to name from the `.enc`,
+-- name to glyph from the program.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule TheDirectoryLocatesEachTable {
+    when: AFontIsRead(it, program)
+
+    ensures:
+        -- The sfnt header names a version, a table count and a directory of
+        -- tag, checksum, offset and length.  The offset is from the start of
+        -- the file and every table is four-byte aligned.  A table the reader
+        -- needs and the directory does not have is a font it cannot use.
+        TheTablesAreWhereTheDirectorySays(it, program)
+        AMissingTableIsAnError(it, program)
+}
+
+rule AMetricComesFromTheLastLongMetric {
+    when: AGlyphWidthIsRead(it, glyph)
+
+    ensures:
+        -- `hmtx` has `numberOfHMetrics` long metrics, four bytes each: an
+        -- advance and a left side bearing.  Every glyph after them uses the
+        -- last advance and takes its bearing from the trailing array, so a
+        -- run of narrow glyphs costs two bytes each.
+        TheAdvanceIsTheLongMetricsOrTheLastOne(it, glyph)
+}
+
+rule AGlyphIsNamedByTheProgram {
+    when: AGlyphNameIsRead(it, glyph)
+
+    ensures:
+        -- A TrueType font names its glyphs in `post` 2.0: an index into the
+        -- 258 standard Macintosh names, or a Pascal string.  A CFF font names
+        -- them in its charset: a string id, resolved through the standard
+        -- strings or the font's String INDEX.  A program that names nothing
+        -- (`post` 3.0, or a CID-keyed charset) has no names, and a code that
+        -- asks for one has no glyph rather than a wrong one.
+        TheNameComesFromPostOrTheCharset(it, glyph)
+}
+
+rule ACharacterFindsItsGlyphInTheCmap {
+    when: ACharacterIsLookedUp(it, character)
+
+    ensures:
+        -- `cmap` is a list of subtables; the best one wins: a format 12
+        -- subtable for the full range, a format 4 subtable for the BMP.  A
+        -- character no subtable covers has no glyph, which is not an error.
+        TheBestSubtableAnswers(it, character)
+}
+
+rule AQuadraticCurveBecomesTwoCubics {
+    when: AQuadraticContourIsDrawn(it, contour)
+
+    ensures:
+        -- `glyf` stores quadratic B-splines: one control point between two
+        -- on-curve points.  A cubic segment has two, at two thirds of the way
+        -- from each end to the control point, which is the same curve.
+        -- Consecutive off-curve points imply an on-curve point halfway
+        -- between them.
+        TheControlPointsAreTwoThirdsOfTheWay(it, contour)
+}
+
+rule ACompositeGlyphPlacesItsComponents {
+    when: ACompositeGlyphIsDrawn(it, glyph)
+
+    ensures:
+        -- A composite glyph is a list of components, each a glyph id, an
+        -- offset or a pair of points to match, and optionally a 2x2 matrix.
+        -- The components are drawn in order, each transformed by its own
+        -- matrix and translation.
+        TheComponentIsTransformedAndDrawn(it, glyph)
+}
+
+rule ACharstringRunsOnTheOperandStack {
+    when: ACharstringIsDrawn(it, charstring)
+
+    ensures:
+        -- Numbers are pushed, operators pop them, and the coordinates are
+        -- relative to the current point.  The first stack-clearing operator
+        -- may carry a width argument before its own operands; it is the
+        -- width less `nominalWidthX`, and a glyph that gives none is
+        -- `defaultWidthX` wide.
+        TheOperandsAreTheOnesOnTheStack(it, charstring)
+        TheWidthIsTheOneTheCharstringGives(it, charstring)
+}
+
+rule ASubroutineIndexIsBiased {
+    when: ASubroutineIsCalled(it, subr)
+
+    ensures:
+        -- The operand is biased by the number of subroutines: 107 below
+        -- 1240, 1131 below 33900, 32768 above.  The bias lets a font with
+        -- few subroutines use the same numbers as a font with many.
+        TheIndexIsBiased(it, subr)
+}
+
+rule AHintMaskConsumesItsStems {
+    when: AHintMaskIsRead(it, mask)
+
+    ensures:
+        -- `hintmask` and `cntrmask` are followed by one bit per stem, padded
+        -- to a byte.  The stem count is the one the stem operators declared,
+        -- plus any the mask's own operands add, and the bits are not
+        -- coordinates: reading them as numbers would derail the pen.
+        TheMaskIsAsWideAsTheStems(it, mask)
+}
+
+rule TheOutlineIsScaledByUnitsPerEm {
+    when: AGlyphIsScaled(it, glyph, size)
+
+    ensures:
+        -- `head.unitsPerEm` says how many units make an em, 1000 or 2048 for
+        -- almost every font.  A coordinate becomes `units * size / unitsPerEm`
+        -- scaled points, rounded to the nearest, halves away from zero.
+        TheCoordinateIsAUnitTimesTheEm(it, glyph)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- P1. The container.  An sfnt starts with a version: `0x00010000` for
+--     TrueType, `OTTO` for CFF, `true` for Apple's TrueType.  `ttcf` is a
+--     collection of fonts, not a font, and `wOFF` is compressed; both are
+--     refused rather than guessed at.  The directory is sorted by tag, but a
+--     reader must not rely on it: it looks a table up by tag.
+--
+-- P2. The metrics.  `maxp` gives the glyph count, `hhea` the number of long
+--     metrics, `head` the em and the `loca` format.  A CFF font has no
+--     `loca`; a TrueType font has no `CFF `.  `loca` is either an array of
+--     `u16` offsets in half words or of `u32` offsets in bytes, and the
+--     glyph's data is the slice between its offset and the next.
+--
+-- P3. The names.  `post` 2.0 lists one index per glyph; 0 to 257 are the
+--     standard Macintosh names and 258 and up are the Pascal strings that
+--     follow, in the order the indices first use them.  A CFF charset maps
+--     glyph ids to string ids; 0 to 390 are the standard strings and the rest
+--     are the font's String INDEX.  Charset formats 0, 1 and 2 differ only in
+--     how they spell the ranges.
+--
+-- P4. The cmap.  A format 4 subtable splits the BMP into segments with a
+--     delta or a glyph array; a format 12 subtable lists groups of
+--     `(start, end, start glyph)`.  Platform 3 encoding 10 is the full
+--     Unicode range, 3/1 the BMP, 0/* Unicode as well.
+--
+-- P5. The CFF INDEX.  A count of zero is two bytes and no more; otherwise an
+--     offset size, `count + 1` offsets (one-based) and the data.  A Top DICT
+--     is a charstring of operators and operands: `CharStrings` (17), `charset`
+--     (15), `Private` (18, a size and an offset) and `ROS` (12 30, which makes
+--     the font CID-keyed).
+--
+-- P6. The Type 2 stack.  A number is one to five bytes; `28` is a signed
+--     short and `255` a 16.16 fixed point.  The operators are the pen's
+--     vocabulary: `rmoveto`, `hmoveto`, `vmoveto`, `rlineto`, `hlineto`,
+--     `vlineto`, `rrcurveto`, `hhcurveto`, `hvcurveto`, `vhcurveto`,
+--     `vvcurveto`, `rcurveline`, `rlinecurve`, `flex`, `hflex`, `hflex1`,
+--     `flex1`, `endchar`.  The hint operators (`hstem`, `vstem`, `hstemhm`,
+--     `vstemhm`, `hintmask`, `cntrmask`) declare stems and move no pen.
+--     `callsubr`, `callgsubr` and `return` recurse, bounded so a cycle cannot
+--     run for ever.
+--
+-- P7. The composite.  Each component's arguments are either an `(x, y)`
+--     offset or two point numbers to match; the matrix is one of none, a
+--     uniform scale, separate x and y scales, or a full 2x2.  Point matching
+--     needs the points of the components drawn so far and is refused, as is
+--     a composite that names itself.
+--
+-- P8. The pen.  Both programs draw into the same [Segment] vocabulary, so a
+--     caller that has an [Outline] does not know which one it came from.  A
+--     quadratic is converted when it is read, so the shape is cubic all the
+--     way down.

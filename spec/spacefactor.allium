@@ -1,0 +1,72 @@
+-- allium: 3
+-- Prelum L1 — the space factor.
+--
+-- Reference: adjust_space_factor (tex.web:20123), app_space
+-- (tex.web:20359), the set_aux assignment (tex.web:23207) and the fetch
+-- (tex.web:8465).
+--
+-- Every horizontal list carries a space factor in its `aux` field.  A
+-- character sets it from its `\sfcode`; a space turns it into glue whose
+-- width, stretch and shrink it scales; `\accent`, a rule, a box and a new
+-- paragraph reset it to 1000.  `\spacefactor` reads and writes it, and the
+-- write is global, so a group does not restore it.
+--
+-- Not modelled here: the language half of `aux` (`clang`), which the
+-- hyphenation state covers.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule ACharacterTakesItsSfcodeAsSpaceFactor {
+    when: ACharacterIsAppended(it, ch)
+
+    ensures:
+        -- The new factor is `\sfcode` of the character, except that a value
+        -- below 1000 is never raised above 1000 and an `\sfcode` of zero
+        -- changes nothing (tex.web:20123).
+        TheSpaceFactorFollowsTheSfcode(it, ch)
+}
+
+rule TheSpaceFactorWidensTheSpace {
+    when: ASpaceIsAppended(it)
+
+    requires:
+        TheSpaceFactorIsNotNormal(it)
+
+    ensures:
+        -- `app_space` (tex.web:20359): at 2000 or more `\xspaceskip` takes
+        -- over when it is set; otherwise the space is `extra_space` wider
+        -- (fontdimen 7), its stretch is multiplied by the factor over 1000
+        -- and its shrink by 1000 over the factor.  The multiplications are
+        -- `xn_over_d` (tex.web:2299), which truncates: a comma space's
+        -- stretch is 136532 and not 136533, and the unit matters because a
+        -- justified line's stretch total is the sum of them.
+        TheSpaceGlueCarriesTheFactor(it)
+}
+
+rule ABadSpaceFactorIsReported {
+    when: TheSpaceFactorIsSetTo(it, n)
+
+    requires:
+        TheValueIsOutsideOneTo32767(it, n)
+
+    ensures:
+        -- `\spacefactor` accepts 1 to 32767; anything else is "Bad space
+        -- factor" and the value stays (tex.web:23227).
+        TheBadFactorIsReported(it)
+        TheSpaceFactorIsUnchanged(it)
+}
+
+rule TheSpaceFactorIsReadOnlyInHorizontalMode {
+    when: TheSpaceFactorIsRead(it)
+
+    requires:
+        TheModeIsNotHorizontal(it)
+
+    ensures:
+        -- `\the\spacefactor` outside a horizontal list is "Improper
+        -- \spacefactor" and reads as zero (tex.web:8465).
+        TheImproperReadIsReported(it)
+        TheValueIsZero(it)
+}

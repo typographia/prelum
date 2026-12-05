@@ -1,0 +1,329 @@
+-- allium: 3
+-- Prelum L1 — printing.
+--
+-- Reference: print_scaled (tex.web:2211), str_toks (tex.web:9150), the_toks
+-- (tex.web:9179), ins_the_toks (tex.web:9213), issue_message (tex.web:23542),
+-- show_whatever (tex.web:23664), print_cs (tex.web:5598), sprint_cs
+-- (tex.web:5623) and show_token_list (tex.web:6261).
+--
+-- Why it exists: \the and \message are how a document observes the engine's
+-- own state, and they are the first primitives whose output is characters
+-- rather than meanings.  They are also where a number becomes text, which is
+-- the one conversion every later layer will reuse — \shipout prints page
+-- numbers with it, and the DVI writer will print dimensions with it.
+--
+-- The rules below are about what is *written*, not about how a terminal
+-- formats it.  TeX's output is a stream of characters with a line length; the
+-- engine keeps the characters and drops the line breaking.
+--
+-- Not modelled here, and specified in prose instead:
+--   * line breaking at max_print_line;
+--   * the error context TeX prints after \show on an interactive terminal;
+--   * glue, token lists and \showbox, which need L2.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule TheInsertsAnInteger {
+    when: TheExpanded(it)
+
+    requires:
+        TheOperandWasAnInteger(it)
+
+    ensures:
+        -- The printed digits are inserted as character tokens of catcode 12,
+        -- one per digit, which is what str_toks makes (tex.web:9150).
+        InsertedTokens(it) = DecimalDigitsOf(TheValue(it))
+}
+
+rule TheInsertsADimension {
+    when: TheExpanded(it)
+
+    requires:
+        TheOperandWasADimension(it)
+
+    ensures:
+        -- print_scaled (tex.web:2211) prints the integer part, a point, and
+        -- at least one digit, rounding the fifth; the caller appends "pt".
+        -- One scaled point is therefore 0.00002pt.
+        InsertedTokens(it) = ScaledPointsAsPoints(TheValue(it))
+}
+
+rule TheRejectsANonInternal {
+    when: TheExpanded(it)
+
+    requires:
+        TheOperandWasNotAnInternal(it)
+
+    ensures:
+        -- "You can't use ... after \the" (tex.web:8597).  The offending token
+        -- is consumed, not put back, and nothing is inserted.
+        Reported(it, "not an internal quantity")
+        InsertedTokens(it) = ""
+}
+
+rule NumberPrintsAnInteger {
+    when: NumberExpanded(it)
+
+    requires:
+        true
+
+    ensures:
+        -- \number is \the restricted to integers: scan_int, then the digits.
+        InsertedTokens(it) = DecimalDigitsOf(TheInteger(it))
+}
+
+rule NumberReadsADimensionAsScaledPoints {
+    when: NumberExpanded(it)
+
+    requires:
+        TheOperandWasADimension(it)
+
+    ensures:
+        -- scan_something_internal converts a dimension down to an integer by
+        -- taking its value in scaled points (tex.web:8609), so \number of
+        -- 1.5pt is 98304 and not 1.
+        ThePrintedInteger(it) = TheValueInScaledPoints(it)
+}
+
+rule RomanNumeralPrintsLowercase {
+    when: RomanNumeralExpanded(it)
+
+    requires:
+        true
+
+    ensures:
+        -- \romannumeral is \number's sibling in conv_toks (tex.web:9260):
+        -- print_roman_int writes lowercase letters, so 1990 is mcmxc.
+        InsertedTokens(it) = LowercaseRomanOf(TheInteger(it))
+}
+
+rule RomanNumeralIsSubtractive {
+    when: RomanNumeralExpanded(it)
+
+    requires:
+        TheValueNeedsASubtraction(it)
+
+    ensures:
+        -- A smaller symbol before a larger one subtracts (tex.web:12961),
+        -- so 4 is iv, 9 is ix, 40 is xl and 900 is cm.
+        InsertedTokens(it) = TheSubtractiveForm(it)
+}
+
+rule RomanNumeralBelowOnePrintsNothing {
+    when: RomanNumeralExpanded(it)
+
+    requires:
+        TheIntegerIsNotPositive(it)
+
+    ensures:
+        -- print_roman_int's loop is `while n>0`, so zero and every
+        -- negative number insert nothing, without an error.
+        InsertedTokens(it) = ""
+}
+rule MeaningPrintsAMeaning {
+    when: MeaningExpanded(it, tok)
+
+    requires:
+        true
+
+    ensures:
+        -- print_meaning (tex.web:6323) writes what \show writes after the
+        -- =: "macro:->x" for \def\a{x}, "undefined" for an undefined
+        -- name, and "\relax" for \relax.
+        InsertedTokens(it) = TheMeaningOf(tok)
+}
+
+rule MeaningPrintsACharacter {
+    when: MeaningExpanded(it, tok)
+
+    requires:
+        TheTokenIsACharacter(tok)
+
+    ensures:
+        -- print_cmd_chr describes a character the way \show does, so
+        -- \meaning a is "the letter a".
+        InsertedTokens(it) = TheDescriptionOf(tok)
+}
+
+rule MeaningDoesNotExpandItsArgument {
+    when: MeaningExpanded(it, tok)
+
+    requires:
+        TheTokenIsAMacro(tok)
+
+    ensures:
+        -- conv_toks reads with get_token, so \def\a{\b}\meaning\a is
+        -- "macro:->\b" and not the meaning of \b.
+        TheInsertedTokensDescribeTheMacroItself(it)
+}
+
+rule MeaningHasNoLineBreak {
+    when: MeaningExpanded(it, tok)
+
+    requires:
+        TheMeaningHasAHeaderAndABody(it)
+
+    ensures:
+        -- print_ln writes nothing when the selector is a string
+        -- (tex.web:1473), so \message{[\meaning\a]} prints "macro:->x"
+        -- on one line, with no break between the colon and the arrow.
+        TheInsertedTextHasNoNewline(it)
+}
+rule MeaningUsesTheEscapechar {
+    when: MeaningExpanded(it, tok)
+
+    requires:
+        TheMeaningNamesAControlSequence(it)
+        TheEscapeCharacterIsNotABackslash(it)
+
+    ensures:
+        -- print_meaning prints every name through print_esc, so
+        -- \escapechar=124 makes \meaning\relax insert |relax.
+        InsertedTokens(it) = TheMeaningWithTheEscapeCharacter(it)
+}
+
+rule MessageExpandsItsArgument {
+    when: MessageExecuted(it)
+
+    requires:
+        TheArgumentContainedAMacro(it)
+
+    ensures:
+        -- \message calls scan_toks with expansion (tex.web:23546), so the
+        -- body of a macro in the argument is printed, not its name.
+        Written(it) = TheExpandedArgument(it)
+}
+
+rule MessagePrintsCommandsByName {
+    when: MessageExecuted(it)
+
+    requires:
+        TheArgumentContainedAPrimitive(it)
+
+    ensures:
+        -- A primitive in the argument is not executed: it is printed by
+        -- print_cs, with a space after a name of more than one character.
+        Written(it) = TheTokensAsPrinted(it)
+}
+
+rule MessageSeparatesFromWhatCameBefore {
+    when: MessageExecuted(it)
+
+    requires:
+        TheTranscriptIsMidLine(it)
+
+    ensures:
+        -- issue_message prints a space first unless the terminal is at the
+        -- start of a line (tex.web:23556).
+        Written(it) = TheMessageAfterASpace(it)
+}
+
+rule ShowPrintsAMeaning {
+    when: ShowExecuted(it)
+
+    requires:
+        TheTokenWasAControlSequence(it)
+
+    ensures:
+        -- One line: "> ", the name without a trailing space (sprint_cs), "=",
+        -- the meaning, and a period.
+        Written(it) = TheDiagnosticLine(it)
+}
+
+rule ShowPrintsAMacro {
+    when: ShowExecuted(it)
+
+    requires:
+        TheTokenMeantAMacro(it)
+
+    ensures:
+        -- The meaning is "macro:" followed by a newline, then the parameter
+        -- text, then "->" (the end_match token, tex.web:6290), then the body.
+        Written(it) = TheDiagnosticLine(it)
+}
+
+rule ShowThePrintsAValue {
+    when: ShowTheExecuted(it)
+
+    requires:
+        TheOperandWasAnInternal(it)
+
+    ensures:
+        -- \showthe prints what \the would insert, then a period.
+        Written(it) = TheDiagnosticLine(it)
+}
+
+rule TheExtensionsVersionIsTwo {
+    when: TheExtensionsVersionIsExpanded(it)
+
+    ensures:
+        -- \eTeXversion is a convert, not a parameter: it inserts the digits
+        -- of the version, so \ifx\eTeXversion\undefined is false and
+        -- \count0=\eTeXversion sets 2.  The number is the engine's, not the
+        -- document's.
+        TheDigitsTwoAreInserted(it)
+}
+
+rule TheExtensionsRevisionIsDotSix {
+    when: TheExtensionsRevisionIsExpanded(it)
+
+    ensures:
+        -- \eTeXrevision is the other convert of the pair (etex.ch:196,
+        -- 3211): the characters `.6`.  pgf tests it rather than the version
+        -- before it trusts the extensions, so a missing revision stops the
+        -- package even when \eTeXversion is 2.
+        TheCharactersDotSixAreInserted(it)
+}
+
+rule TheNewlineCharacterEndsTheLine {
+    when: ACharacterEqualToTheNewlineCharacterIsPrinted(it)
+
+    ensures:
+        -- print_char breaks the line instead of printing the character when
+        -- it equals \newlinechar (tex.web:1485).  LaTeX sets \newlinechar
+        -- to 10 and writes ^^J between the parts of an error message, so a
+        -- one-line \PackageError reaches the log as several lines.
+        TheLineIsEnded(it)
+}
+
+rule ACharacterWithoutAVisibleGlyphIsPrintedInCaretNotation {
+    when: AByteOutsideThePrintableRangeIsPrinted(it, c)
+
+    ensures:
+        -- print_char writes two carets and then the code, so byte 1 is ^^A,
+        -- 127 is ^^?, 128 is ^^80 and 200 is ^^c8.  Every string the
+        -- transcript shows -- a \message, a \special, the text of a
+        -- \write -- goes through it, which is why trip.log's page listing
+        -- has \special{^^80-1000.0pt} (tex.web:1483).
+        ItIsWrittenAsTwoCaretsAndTheCode(it, c)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- P1. One transcript.  TeX writes to a terminal and to a transcript file, and
+--     wraps both at max_print_line (79 characters).  The engine keeps the
+--     characters in one string, in order, and does not wrap: wrapping is a
+--     property of a terminal, not of the language.
+--
+-- P2. No error context.  After the "> ..." line TeX prints the line it was
+--     reading, because \show reports through the error routine.  The engine
+--     records only the line, because the context is a rendering of the input
+--     that L0 already keeps.
+--
+-- P3. Active characters.  show_token_list prints a character token as itself.
+--     TeX converts an active character to a control sequence before it ever
+--     reaches a token list, and prints that control sequence; the engine keeps
+--     the character and prints it as the character.
+--
+-- P4. Nothing is written to the document.  \message and \show write to the
+--     transcript only.  A character token reaches the page through the main
+--     loop's token list, which is what \the inserts into.
+--
+-- P5. \the of a font identifier.  the_toks returns the identifier itself
+--     (ident_val, tex.web:8387), so \the\nullfont selects the null font
+--     again.  Selecting a font has no observable effect until there are boxes
+--     to set text in.

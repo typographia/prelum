@@ -1,0 +1,100 @@
+-- allium: 3
+-- Prelum L1 — \aftergroup.
+--
+-- Reference: save_for_after (tex.web:2865), the after_group case of
+-- main_control (tex.web:23491) and end_group's back_list of the saved
+-- tokens (tex.web:2789).
+--
+-- Why it exists: \aftergroup is the only way a group can leave something
+-- behind.  trip.tex uses it four times, twice in a row to run a two-token
+-- command after a group (line 292), so the tokens have to come back in the
+-- order they were saved.
+--
+-- Not modelled here, and specified in prose instead:
+--   * the reference count that makes a saved token survive the death of its
+--     list (A3);
+--   * \aftergroup of a token that is not a control sequence, which TeX
+--     allows and this engine stores the same way.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule AftergroupSavesTheNextToken {
+    when: AftergroupExecuted(it, tok)
+
+    requires:
+        AGroupIsOpen(it)
+
+    ensures:
+        -- {\aftergroup a}b is ab: the a is put back when the group ends,
+        -- before the b that follows the group.
+        TheTokenIsReadAfterTheGroup(it)
+}
+
+rule AftergroupRunsTheTokensInOrder {
+    when: AftergroupExecuted(it, tok)
+
+    requires:
+        MoreThanOneTokenIsSaved(it)
+
+    ensures:
+        -- {\aftergroup a\aftergroup b}c is abc: the saved tokens are
+        -- appended to one list, and the list goes back in order.
+        TheTokensRunInTheOrderTheyWereSaved(it)
+}
+
+rule AftergroupAtTopLevelDoesNothing {
+    when: AftergroupExecuted(it, tok)
+
+    requires:
+        NoGroupIsOpen(it)
+
+    ensures:
+        -- save_for_after does nothing at level one (tex.web:2871), so
+        -- \aftergroup a outside any group drops the a.
+        TheTokenIsDropped(it)
+}
+
+rule AftergroupTokensWaitForTheirOwnGroup {
+    when: AftergroupExecuted(it, tok)
+
+    requires:
+        NestedGroupsAreOpen(it)
+
+    ensures:
+        -- Each level has its own list, so {\aftergroup a{\aftergroup b}c}d
+        -- is bcad: the inner group's token first, then the outer one's.
+        TheTokenWaitsForItsOwnGroup(it)
+}
+
+rule AftergroupOfAMacroRunsTheMacro {
+    when: AftergroupExecuted(it, tok)
+
+    requires:
+        TheTokenIsAMacro(tok)
+
+    ensures:
+        -- The token is saved, not the expansion, and it is executed when it
+        -- comes back: \def\a{x}{\aftergroup\a} leaves x behind.
+        TheMacroRunsAfterTheGroup(it)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- A1. The scan.  \aftergroup calls get_token, so the token is read
+--     unexpanded and is not expanded when it is saved.
+--
+-- A2. The list.  save_for_after appends the token to after_token, and
+--     end_group puts the whole list back in front of the input, in order,
+--     after the group's assignments have been undone.  That is why the saved
+--     tokens see the restored meanings.
+--
+-- A3. Reference counts.  A token that points into a macro body has to be
+--     kept alive until the group ends; this engine copies the token, so the
+--     body cannot be freed underneath it.
+--
+-- A4. \aftergroup at level one.  With no group open there is no list to
+--     append to, and the token is dropped without an error.

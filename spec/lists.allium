@@ -1,0 +1,343 @@
+-- allium: 3
+-- Prelum L1 — the current list: modes, boxes, rules and glue.
+--
+-- Reference: main_control's mode-dependent cases (tex.web:20320), scan_box
+-- (tex.web:21035), box_end (tex.web:20877), package (tex.web:21064),
+-- scan_rule_spec (tex.web:9115) and append_glue (tex.web:20596).
+--
+-- The interpreter keeps a stack of lists, one per open box, and a mode for
+-- each.  A character appends a glyph to the horizontal list; a box, a rule, a
+-- skip, a kern or a penalty appends its node; a right brace closes the
+-- innermost box and packs it with prelum-box.
+--
+-- Not modelled here, and specified in prose instead:
+--   * the paragraph builder: an \hbox as a command in vertical mode starts a
+--     paragraph in TeX, and there is no paragraph yet, so it stops the run;
+--   * interline glue (append_to_vlist) and prev_depth, which belong to the
+--     paragraph;
+--   * \raise, \lower, \moveleft, \moveright, \lastbox and \vsplit;
+--   * \showbox, which is a printing concern;
+--   * math modes.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule EveryRunStartsInVerticalMode {
+    when: InterpreterCreated(it)
+
+    requires:
+        true
+
+    ensures:
+        -- mode:=vmode and an empty list (tex.web:21600).
+        ModeOf(it) = Vertical
+        TheCurrentListIsEmpty(it)
+}
+
+rule ACharacterBecomesAGlyphInHorizontalMode {
+    when: CharacterAppended(it, ch)
+
+    requires:
+        TheModeIsHorizontal(it)
+
+    ensures:
+        -- The glyph carries the metrics of ch in the current font, resolved
+        -- when the character is appended, and the font number it was set in.
+        TheListEndsWithAGlyphOf(it, ch)
+        TheGlyphUsesTheCurrentFont(it)
+}
+
+rule AnHboxIsRestrictedHorizontal {
+    when: HboxBuilt(it, target)
+
+    requires:
+        true
+
+    ensures:
+        -- begin_box pushes a nest with mode = -hmode and packages it with
+        -- hpack at the closing brace (tex.web:21064).
+        TheBoxWasBuiltInMode(it, RestrictedHorizontal)
+        TheBoxIsAnHlist(it)
+        TheBoxWasPackedTo(it, target)
+}
+
+rule AVboxIsInternalVertical {
+    when: VboxBuilt(it, target)
+
+    requires:
+        true
+
+    ensures:
+        -- mode = -vmode, and vpackage caps the depth with \boxmaxdepth.
+        TheBoxWasBuiltInMode(it, InternalVertical)
+        TheBoxIsAVlist(it)
+        TheDepthIsCappedByBoxMaxdepth(it)
+        TheBoxWasPackedTo(it, target)
+}
+
+rule ABgroupOpensTheBox {
+    when: VboxBuilt(it, target)
+
+    requires:
+        TheBoxIsOpenedWithBgroup(it)
+
+    ensures:
+        -- `scan_left_brace` compares the command code with `begin_group`
+        -- (tex.web:8194), so a control sequence whose meaning is `{` opens
+        -- the box just as a literal brace does: `\vbox\bgroup ... \egroup`
+        -- is a box.
+        TheBoxIsAVlist(it)
+        TheBoxWasPackedTo(it, target)
+}
+
+rule ABoxGroupRestoresItsAssignments {
+    when: BoxGroupEnded(it)
+
+    requires:
+        AnAssignmentWasMadeInside(it)
+
+    ensures:
+        -- A box is a save level: new_save_level(box_group), so values
+        -- assigned inside are restored at the closing brace.
+        TheValueIsRestored(it)
+}
+
+rule SetboxStoresTheBoxInTheRegister {
+    when: BoxStored(it, n)
+
+    requires:
+        true
+
+    ensures:
+        -- box_end's "store in a box register" branch (tex.web:20916).
+        TheRegisterHolds(it, n, TheBoxJustBuilt(it))
+        TheBoxIsNotAppended(it)
+}
+
+rule EveryBoxRegisterStartsVoid {
+    when: InterpreterCreated(it)
+
+    requires:
+        true
+
+    ensures:
+        -- box_base is cleared at initialization.
+        EveryRegisterIsVoid(it)
+}
+
+rule ABoxRegisterIsRestoredByAGroup {
+    when: GroupEnded(it)
+
+    requires:
+        ARegisterWasAssignedInThisGroup(it)
+
+    ensures:
+        -- The register is an eqtb entry, so the save stack restores the box.
+        TheRegisterIsRestored(it)
+}
+
+rule BoxMovesTheRegisterAndCopyDoesNot {
+    when: BoxInserted(it, n, copy)
+
+    requires:
+        true
+
+    ensures:
+        -- \box empties the register, \copy leaves it (tex.web:20942).
+        TheBoxIsAppended(it)
+        TheRegisterIsVoidOnlyIf(it, copy = false)
+}
+
+rule ABoxOnAVerticalListTakesInterlineGlue {
+    when: BoxAppendedToAVerticalList(it)
+
+    ensures:
+        -- box_end calls append_to_vlist when |mode| is vmode, so the box
+        -- takes its baseline glue and \prevdepth becomes its depth
+        -- (tex.web:20889).
+        TheBaselineGluePrecedesTheBox(it)
+        ThePrevDepthIsTheBoxDepth(it)
+}
+
+rule AGroupDoesNotSavePrevdepth {
+    when: PrevdepthAssignedInsideAGroup(it)
+
+    ensures:
+        -- The assignment writes the current list's aux field, which the save
+        -- stack does not touch (tex.web:23227), so the value is still in
+        -- force when the group closes; a new level, which pushes a nest,
+        -- does save it.
+        TheValueSurvivesTheGroup(it)
+}
+
+rule AGroupDoesNotSavePageQuantities {
+    when: PageQuantityAssignedInsideAGroup(it)
+
+    ensures:
+        -- `alter_integer` (tex.web:23255) writes `dead_cycles` and
+        -- `insert_penalties` directly instead of going through
+        -- `eq_word_define`, so a group neither saves nor restores them.
+        TheValueSurvivesTheGroup(it)
+}
+
+rule ABoxDimensionCanBeAssigned {
+    when: BoxDimensionAssigned(it, n, which)
+
+    requires:
+        true
+
+    ensures:
+        -- \wd, \ht and \dp write one dimension of the box in the register;
+        -- a void register gets a void box first, so the value has a home.
+        TheDimensionOf(it, n, which) = TheAssignedValue(it)
+}
+
+rule ARuleWithNoDimensionFollowsItsBox {
+    when: RuleAppended(it, kind)
+
+    requires:
+        TheRuleWasScannedWithoutThatDimension(it)
+
+    ensures:
+        -- scan_rule_spec leaves width (for \hrule) or height and depth (for
+        -- \vrule) running: null_flag, printed as *, and resolved against the
+        -- enclosing box when the page is shipped.
+        TheDimensionIsRunning(it)
+}
+
+rule AHorizontalRuleIsRefusedInAnHbox {
+    when: RuleCommandSeen(it, vertical)
+
+    requires:
+        TheModeIsRestrictedHorizontal(it)
+
+    ensures:
+        -- \hrule builds a vertical list.  Inside an \hbox there is no such
+        -- list and no paragraph to end first, so TeX reports "You can't use
+        -- \hrule' in horizontal mode" and does not scan the rule's
+        -- dimensions (tex.web:20523).  \vrule is the mirror image: in
+        -- vertical mode it starts a paragraph (tex.web:21104), which
+        -- spec/par.allium owns.
+        NoRuleIsAppended(it)
+}
+
+rule ASkipBecomesGlueInItsMode {
+    when: SkipAppended(it, kind)
+
+    requires:
+        TheSkipMatchesTheMode(it, kind)
+
+    ensures:
+        -- \hskip appends glue in a horizontal list, \vskip in a vertical one,
+        -- with the width, stretch and shrink it scanned.  A \vskip inside an
+        -- \hbox has no vertical list to join and is refused, like \hrule.
+        TheListEndsWithGlueOf(it, kind)
+}
+
+rule AnInfiniteShorthandIsAFilGlue {
+    when: InfiniteShorthandAppended(it, kind)
+
+    requires:
+        TheShorthandMatchesTheMode(it, kind)
+
+    ensures:
+        -- append_glue (tex.web:20596): \hfil is width 0 with 1pt of fil
+        -- stretch; \hfill is fill; \hss adds 1fil of shrink; \hfilneg is
+        -- minus 1fil.  The vertical four are the mirror image and follow
+        -- \vskip's mode rules.
+        TheListEndsWithGlueOf(it, kind)
+}
+
+rule ASkipIsReadAgainAfterEverypar {
+    when: SkipAppended(it, horizontal)
+
+    requires:
+        TheModeIsVertical(it)
+
+    ensures:
+        -- A \hskip in vertical mode starts a paragraph.  TeX puts the token
+        -- back and reads it again after \everypar, so the glue is scanned
+        -- from the document and not from the tokens the page builder put on
+        -- the input (tex.web:21104, 21131).
+        TheModeIsHorizontal(it)
+        TheListEndsWithGlueOf(it, horizontal)
+}
+
+rule AControlSpaceIsAnInterwordSpace {
+    when: AControlSpaceIsWritten(it)
+
+    requires:
+        TheModeIsHorizontal(it)
+
+    ensures:
+        -- \  is a normal space: the font's space or \spaceskip, as a space
+        -- token makes (append_normal_space, tex.web:20330).
+        TheListEndsWithASpace(it)
+}
+
+rule AControlSpaceInVerticalModeStartsAParagraph {
+    when: AControlSpaceIsWritten(it)
+
+    requires:
+        TheModeIsVertical(it)
+
+    ensures:
+        -- \  is horizontal material like a discretionary, and
+        -- `vmode+ex_space` is in the list of commands that back the token
+        -- up and start a paragraph (tex.web:21105).  A letter does the same.
+        AParagraphStarts(it)
+}
+
+rule AKernAndAPenaltyAreNodes {
+    when: KernOrPenaltyAppended(it)
+
+    requires:
+        true
+
+    ensures:
+        -- A kern is a width with no glue; a penalty is a number.
+        TheListEndsWith(it, kind)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- L1. What a list is.  One Vec<Node> per open box, plus the mode that says
+--     what may be appended.  The stack starts with one vertical list, which is
+--     the page.  A box command scans its target, scans a left brace, pushes a
+--     level, and lets the main loop fill it until the matching right brace
+--     packs it and hands the node to box_end.
+--
+-- L2. The box group.  TeX makes the box a save level, so an assignment inside
+--     \hbox{...} is undone at the brace.  The interpreter keeps its own group
+--     stack in step with the eqtb's, because the closing brace has two jobs:
+--     end the group and pack the level.  A brace that opens a plain group
+--     pushes no level; a brace that closes a plain group packs nothing.
+--
+-- L3. The registers.  A box register is an eqtb entry holding a box node or
+--     nothing (void).  \setbox stores, \box moves and empties, \copy inserts a
+--     copy, and \wd/\ht/\dp write one dimension in place.  Reading a dimension
+--     of a void register gives zero; assigning one first gives the register a
+--     void box, which is what TeX's new_null_box does.
+--
+-- L3b. The infinite shorthands.  \hfil, \hfill, \hss, \hfilneg and their
+--     vertical four are append_glue with no dimension to scan
+--     (tex.web:20596): 1pt of stretch at the order the name says, with \hss
+--     adding 1fil of shrink and \hfilneg minus 1fil.  They take \hskip's and
+--     \vskip's mode rules, so \vfil inside an \hbox is refused the same way.
+--
+-- L3c. \prevdepth.  Each level records the depth of the last box put on its
+--     list; a new level starts at ignore_depth and the outer value comes back
+--     when the level closes.  The value lives in an eqtb slot so that
+--     \showthe and \prevdepth read it the same way, but an assignment to it
+--     is not saved: TeX's `alter_aux` writes `cur_list.aux` and puts nothing
+--     on the save stack (tex.web:23227), so a group neither saves nor
+--     restores it.  Only a change of level does.
+--
+-- L4. The frontier.  In vertical mode TeX turns an \hbox command into a
+--     paragraph: back_input, then \indent, then horizontal mode until \par,
+--     then line breaking.  None of that exists, so \hbox as a command in
+--     vertical mode stops the run; \hbox where a box is expected (\setbox,
+--     \box, \copy) builds in restricted horizontal mode and is unaffected.

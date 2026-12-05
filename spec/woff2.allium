@@ -1,0 +1,127 @@
+-- allium: 3
+-- Prelum M1 — the embedded font: Type1 outlines as an OpenType/CFF program,
+-- compressed to WOFF2.
+--
+-- Reference: `docs/07-spec.md` 8.2.  Text mode writes `<text>`, so the page
+-- needs the font the text is set in: an SVG that says `font-family="cmr10"`
+-- and nothing else renders in whatever the viewer happens to have installed,
+-- or in nothing at all.  The embedded program is what makes the page
+-- self-contained, and a data URI is the only way to carry it inside one file.
+--
+-- Two formats, one purpose.  OpenType is the container a renderer reads: an
+-- sfnt with a table directory, `cmap` for the characters, `hmtx` for the
+-- advances and `CFF ` for the shapes.  WOFF2 is the same sfnt with the tables
+-- concatenated in directory order and compressed by Brotli, which is the only
+-- format a browser accepts at a size worth putting in a data URI.
+--
+-- The subset is small on purpose.  A page uses a handful of glyphs; the
+-- program holds those and `.notdef`, not the font's other hundred and fifty.
+--
+-- The metrics here are the program's, not the TFM's.  A TFM's widths are what
+-- TeX laid out with, and `hmtx` only has to agree with the charstrings so that
+-- a browser drawing the text does not move a glyph the layout already placed.
+-- Where the two disagree the TFM wins for layout and the program wins for ink.
+--
+-- Not modelled: TrueType outlines (`glyf`/`loca`), the WOFF2 `glyf` and `hmtx`
+-- transforms, and extended metadata.  A CFF font needs none of them, and a
+-- subset with no transforms is a subset every decoder reads.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule TheSubsetIsAnOpenTypeProgram {
+    when: ASubsetIsBuilt(it, subset)
+
+    ensures:
+        -- The directory is sorted by tag and every table starts on a
+        -- four-byte boundary, which is how a reader finds them.
+        TheTablesAreSortedByTag(it, subset)
+        -- `head` carries the check sum adjustment that makes the whole file
+        -- sum to 0xB1B0AFBA; a file that does not is a corrupt file.
+        TheFileSumsToTheMagic(it, subset)
+}
+
+rule AGlyphKeepsItsOutline {
+    when: AGlyphIsEmbedded(it, glyph)
+
+    ensures:
+        -- The charstring is written in the font's own units with the same
+        -- points the Type1 program draws: embedding a glyph never moves it.
+        TheCharstringDrawsTheSamePoints(it, glyph)
+}
+
+rule TheAdvanceIsTheGlyphsWidth {
+    when: AGlyphIsEmbedded(it, glyph)
+
+    ensures:
+        -- `hmtx` carries the advance the charstring's `hsbw` declared, and the
+        -- left side bearing is the leftmost point, so the glyph sits where the
+        -- charstring draws it rather than where a font-wide guess puts it.
+        TheMetricsAreTheWidthAndTheInk(it, glyph)
+}
+
+rule ACharacterMapsToItsGlyph {
+    when: ACodeIsEmbedded(it, code)
+
+    ensures:
+        -- `cmap` maps the character the writer will put in the `<text>`
+        -- element to the glyph that character was set in.
+        TheCmapMapsTheCodeToTheGlyph(it, code)
+}
+
+rule OnlyTheUsedGlyphsAreEmbedded {
+    when: ASubsetIsBuilt(it, subset)
+
+    ensures:
+        -- `.notdef` first, then one glyph per distinct name among the codes
+        -- asked for: two codes that name the same glyph share it.
+        TheSubsetHoldsOneGlyphPerName(it, subset)
+}
+
+rule TheBodyIsOneBrotliStream {
+    when: ASubsetIsCompressed(it, woff2)
+
+    ensures:
+        -- The body is the table data concatenated in directory order and
+        -- compressed once; decompressing it gives the tables back, in that
+        -- order, with nothing between them.
+        TheTablesComeBackInOrder(it, woff2)
+}
+
+rule ARestrictedFontIsNotEmbedded {
+    when: AProgramIsCheckedForEmbedding(it, program)
+
+    ensures:
+        -- `OS/2.fsType` bit 1 forbids embedding.  A Type1 program has no
+        -- `OS/2` table and so no restriction to read; an sfnt is asked.
+        TheFsTypeDecides(it, program)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- P1. The container.  An sfnt is a header, a directory of `(tag, checksum,
+--     offset, length)` sorted by tag, then the tables, each padded to four
+--     bytes.  The check sum adjustment in `head` makes the file sum to
+--     0xB1B0AFBA; it is computed last, over the file with the field zeroed.
+--     WOFF2 keeps the same tables but replaces the header with a 48-byte one,
+--     the directory with `(flags, origLength)` entries, and the tables with
+--     one Brotli stream over their concatenation.
+--
+-- P2. The charstrings.  Type 2 has the operators Type 1 needs and no others:
+--     `rmoveto`, `rlineto`, `rrcurveto` and `endchar`, all with relative
+--     operands, and the width as the extra operand of the first one.  A
+--     contour closes implicitly, so `closepath` has nothing to write.
+--
+-- P3. The numbers.  A charstring number is 32..246 for -107..107, 247..250
+--     and 251..254 for two bytes around them, 28 for a big-endian 16-bit
+--     integer, and 255 for 16.16 fixed point.  Offsets in the CFF dictionary
+--     are written as the five-byte form so that the dictionary's size does
+--     not depend on the values it holds, which is what lets the offsets be
+--     computed in one pass.
+--
+-- P4. The subset.  Codes are asked for in the order the page uses them and
+--     answered in code order: the same document asks for the same subset, and
+--     the same subset compresses to the same bytes.

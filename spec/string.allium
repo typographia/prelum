@@ -1,0 +1,177 @@
+-- allium: 3
+-- Prelum L1 — \string.
+--
+-- Reference: conv_toks (tex.web:9255), sprint_cs (tex.web:5622), str_toks
+-- (tex.web:9154) and print_char (tex.web:5551).
+--
+-- Why it exists: \string turns one token into the characters that print it,
+-- without expanding that token.  trip.tex line 58 builds a control sequence
+-- name out of \string inside \csname, so the primitive has to produce
+-- character tokens that the name scanner can read back.
+--
+-- Not modelled here, and specified in prose instead:
+--   * \meaning, which shares conv_toks and the same scanner;
+--   * the end-of-input token, which has no character to print.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule StringOfACharacterIsAnOtherCharacter {
+    when: StringApplied(it, tok)
+
+    requires:
+        TheTokenWasACharacter(tok)
+
+    ensures:
+        -- \string a inserts a with category 12, whatever category it had on
+        -- the way in, so the characters can be read back as text.
+        TheInsertedTokenIsTheCharacterAsOther(it)
+}
+
+rule StringOfAControlSequenceIsBackslashAndName {
+    when: StringApplied(it, tok)
+
+    requires:
+        TheTokenWasAControlSequence(tok)
+
+    ensures:
+        -- sprint_cs writes the escape character and the name, and str_toks
+        -- makes every character of the result category 12, so \string\foo
+        -- inserts \, f, o, o.
+        TheInsertedTokensAreTheEscapeAndTheName(it)
+}
+
+rule EscapecharStartsTheName {
+    when: StringApplied(it, tok)
+
+    requires:
+        TheTokenWasAControlSequence(tok)
+        TheEscapeCharacterIsPrintable(it)
+
+    ensures:
+        -- print_esc writes the escape character first (tex.web:1594), so
+        -- \escapechar=65 \string\a inserts A and a.
+        TheInsertedTokensStartWithTheEscapeCharacter(it)
+}
+
+rule EscapecharOutsideTheByteRangePrintsNothing {
+    when: StringApplied(it, tok)
+
+    requires:
+        TheTokenWasAControlSequence(tok)
+        TheEscapeCharacterIsOutsideTheByteRange(it)
+
+    ensures:
+        -- print_esc prints the character only when 0<=c<256, so -1 and 256
+        -- both leave just the name.
+        TheInsertedTokensAreTheNameOnly(it)
+}
+
+rule StringDoesNotExpandItsArgument {
+    when: StringApplied(it, tok)
+
+    requires:
+        TheTokenWasAMacro(tok)
+
+    ensures:
+        -- conv_toks reads with get_token, not get_x_token: \def\a{x} then
+        -- \string\a inserts \a, not x.
+        TheInsertedTokensAreTheMacrosName(it)
+}
+
+rule StringOfASpaceKeepsTheSpaceCatcode {
+    when: StringApplied(it, tok)
+
+    requires:
+        TheTokenWasASpace(tok)
+
+    ensures:
+        -- str_toks maps a space to a space token rather than to an other
+        -- character, so a space that reaches \string inserts category 10.
+        -- It has to come from a macro: the space after the control word
+        -- \string is skipped before the argument is read, so
+        -- \expandafter\string\sp is the way to string a space.
+        TheInsertedTokenIsASpace(it)
+}
+
+rule StringOfAnActiveCharacterIsTheCharacter {
+    when: StringApplied(it, tok)
+
+    requires:
+        TheTokenWasActive(tok)
+
+    ensures:
+        -- An active character is a control sequence of one character, but
+        -- sprint_cs prints it without the escape, so \string~ inserts ~.
+        TheInsertedTokenIsTheCharacterAsOther(it)
+}
+
+rule StringOfABraceIsAnOtherBrace {
+    when: StringApplied(it, tok)
+
+    requires:
+        TheTokenWasABeginOrEndGroup(tok)
+
+    ensures:
+        -- The brace loses its category, which is what makes \string{ print
+        -- a brace without opening a group.
+        TheInsertedTokenIsTheCharacterAsOther(it)
+}
+
+rule StringIsExpandable {
+    when: StringInAnExpandedContext(it)
+
+    requires:
+        true
+
+    ensures:
+        -- convert is below call, so expand runs it (tex.web:7679): \edef,
+        -- \message, \csname and a macro call all read the characters.
+        TheResultIsInsertedBeforeTheRest(it)
+}
+
+rule StringConsumesExactlyOneToken {
+    when: StringApplied(it, tok)
+
+    requires:
+        MoreInputFollows(it)
+
+    ensures:
+        -- One token is read, unexpanded, and no more: \def\a{x}\string\a\a
+        -- inserts \a and then calls \a.
+        TheFollowingTokenIsUntouched(it)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- S1. The scanner.  conv_toks saves scanner_status, sets it to normal, calls
+--     get_token, and restores it (tex.web:9269).  A \par is therefore an
+--     ordinary token here, and an \outer macro does not complain; the token
+--     is not expanded.  The space after the control word \string has
+--     already been skipped by the tokenizer, so \string followed by a space
+--     strings the token after it.
+--
+-- S2. The characters.  A control sequence prints through sprint_cs, anything
+--     else through print_char; str_toks then turns the printed string into
+--     tokens: a space becomes a space token, every other character becomes a
+--     character token of category 12 (tex.web:9154).
+--
+-- S3. Control sequence names.  The escape character and the name.  A control
+--     symbol such as \% is the escape and its one character; a control space
+--     is the escape and a space, and that space becomes a space token.
+--
+-- S4. Active characters.  sprint_cs prints an active character as itself, so
+--     \string~ inserts ~ and not \~.
+--
+-- S5. \escapechar.  print_esc writes \escapechar when it is between 0 and
+--     255 and nothing otherwise; the default 92 is the backslash.  A
+--     character whose code is not a byte is out of range, and negative
+--     values are too.  The parameter is read when the string is built, so an
+--     assignment before \string takes effect.
+--
+-- S6. The result is input.  The characters are pushed back and re-read with
+--     their new categories, so \string\a inside \csname contributes the
+--     letters of the name, and \string{ contributes a printable brace.

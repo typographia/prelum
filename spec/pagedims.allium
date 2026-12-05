@@ -1,0 +1,98 @@
+-- allium: 3
+-- Prelum L1 — the page dimensions.
+--
+-- Reference: set_page_dimen (tex.web:19240), @<Fetch something on the
+-- page_so_far@> (tex.web:8497) and alter_page_so_far (tex.web:23249).
+--
+-- The page builder itself is spec/page.allium.  This spec pins the eight
+-- quantities it reports: what they read while the page is still empty, and
+-- what assigning one stores.  A contribution starts the page, and from that
+-- point the values are page.allium's.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule AnEmptyPageHasItsInitialDimensions {
+    when: InterpreterCreated(it)
+
+    requires:
+        true
+
+    ensures:
+        -- \pagegoal is max_dimen, 1073741823sp, and \pagetotal, the four
+        -- stretches, \pageshrink and \pagedepth are zero.
+        PageDimension(it, 0) = 1073741823
+        PageDimension(it, 1) = 0
+        PageDimension(it, 7) = 0
+}
+
+rule APageDimensionIsADimen {
+    when: PageDimensionRead(it, which)
+
+    requires:
+        true
+
+    ensures:
+        -- set_page_dimen sets cur_val_level:=dimen_val, so \the prints a
+        -- dimension with a unit and \count0=\pagegoal reads scaled points.
+        TheDimensionIsReadAtTheDimenLevel(it)
+}
+
+rule APageQuantityCanBeAssigned {
+    when: PageDimensionAssigned(it, which, v)
+
+    requires:
+        ThePageHasBegun(it)
+
+    ensures:
+        -- alter_page_so_far scans an optional equals sign and a normal
+        -- dimension, then stores it in page_so_far with no mode check.
+        PageDimension(it, which) = v
+}
+
+rule AnAssignedPageGoalIsNotReadWhileThePageIsEmpty {
+    when: PageDimensionAssigned(it, 0, v)
+
+    requires:
+        ThePageIsEmpty(it)
+
+    ensures:
+        -- page_so_far is not consulted until the first contribution, so the
+        -- assignment is stored but \showthe\pagegoal still reports
+        -- max_dimen.
+        PageDimension(it, 0) = 1073741823
+}
+
+rule APageQuantityIsNotSavedByAGroup {
+    when: PageDimensionAssigned(it, which, v)
+
+    requires:
+        ThePageHasBegun(it)
+
+    ensures:
+        -- page_so_far is not a parameter, so \endgroup does not restore it;
+        -- \global has nothing to do either, it only has to be consumed.
+        PageDimensionAfterTheGroupEnds(it, which) = v
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- P1. The eight quantities.  In order they are \pagegoal, \pagetotal,
+--     \pagestretch, \pagefilstretch, \pagefillstretch, \pagefilllstretch,
+--     \pageshrink and \pagedepth (tex.web:19258).  The engine binds all eight
+--     both as reads and as assignment targets.
+--
+-- P2. Why the empty-page rules exist.  TeX starts a page lazily: until the
+--     first box is contributed, page_so_far has no meaning, so the fetch
+--     reports max_dimen for the goal and zero for the rest (tex.web:8498).
+--     This is also why \pagegoal=5pt at the start of a document changes
+--     nothing observable: the assignment is stored, but the empty page does
+--     not read it back.
+--
+-- P3. Assigning.  alter_page_so_far (tex.web:23249) scans a normal dimension
+--     and stores it in page_so_far, with no mode check and no save stack
+--     entry.  A group therefore leaves the value behind, and \global is
+--     accepted but changes nothing.

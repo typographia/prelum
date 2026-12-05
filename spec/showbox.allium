@@ -1,0 +1,179 @@
+-- allium: 3
+-- Prelum L1 — the node-list printer: \showbox and \showlists.
+--
+-- Reference: show_node_list (tex.web:3679), show_box (tex.web:3894),
+-- show_activities (tex.web:4394) and show_whatever (tex.web:23664).
+--
+-- The printer walks a box the way the page writer would: one node per line,
+-- one period of indentation per level, dimensions in scaled points.  It reads
+-- nothing and changes nothing, so it is also the oracle the other tests
+-- compare against pdftex's own \showbox.
+--
+-- Not modelled here: the glue set of an unset box (we have none), \showbox
+-- on an unset box, leaders, inserts, marks, whatsits and math nodes.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule ABoxIsPrintedWithItsDimensions {
+    when: BoxShown(it)
+
+    ensures:
+        -- \hbox(h+d)xw, then one line per item, each indented one period
+        -- (tex.web:3760).
+        TheLineIs(it, "\hbox(h+d)xw")
+        EachItemIsIndentedByItsLevel(it)
+}
+
+rule AVoidRegisterPrintsVoid {
+    when: VoidRegisterShown(it)
+
+    ensures:
+        -- show_whatever prints "void" after the "=" when the register is
+        -- empty (tex.web:23718).
+        TheLineIs(it, "> \box<n>=void")
+}
+
+rule AGlueNodeCarriesItsParameter {
+    when: ParameterGluePrinted(it)
+
+    ensures:
+        -- A glue node made from a parameter prints its name; glue the user
+        -- wrote prints only its specification (tex.web:3793).
+        TheLineIs(it, "\glue(\baselineskip) 5.16669")
+}
+
+rule AKernAndAPenaltyPrintTheirValues {
+    when: KernOrPenaltyPrinted(it)
+
+    ensures:
+        -- An explicit kern is set off by a space: "\kern 2.0".  A penalty
+        -- prints its value after a space: "\penalty 100".
+        TheLineIs(it, "\kern 2.0")
+}
+
+rule ALigaturePrintsItsComponents {
+    when: LigatureShown(it)
+
+    ensures:
+        -- print_font_and_char, then " (ligature " and the characters the
+        -- ligature replaced, with a bar for each implicit boundary that took
+        -- part (tex.web:3840): .\a ^^L (ligature fi).
+        TheLineIs(it, "\a ^^L (ligature fi)")
+}
+
+rule ARunningRulePrintsAStar {
+    when: RunningRulePrinted(it)
+
+    ensures:
+        -- print_rule_dimen prints a running dimension as * (tex.web:3714).
+        TheLineIs(it, "\rule(0.4+0.0)x*")
+}
+
+rule TheDepthLimitCutsTheNesting {
+    when: BoxShownDeeperThanTheLimit(it)
+
+    ensures:
+        -- \showboxdepth is the deepest level printed; a list that is cut
+        -- shows as a pair of brackets on its box's line (tex.web:3682).
+        TheBoxLineEndsWith(it, " []")
+}
+
+rule TheBreadthLimitCutsTheList {
+    when: ListLongerThanTheBreadth(it)
+
+    ensures:
+        -- \showboxbreadth counts the items printed at one level; the rest
+        -- become "etc." (tex.web:3688).
+        TheLineIs(it, "etc.")
+}
+
+rule AShrunkBoxPrintsItsGlueSet {
+    when: AdjustedBoxPrinted(it)
+
+    ensures:
+        -- A box whose glue was stretched or shrunk prints the ratio, and a
+        -- shrinking box puts a minus sign in front of it (tex.web:3702).
+        TheBoxLineCarriesTheGlueSet(it)
+}
+
+rule ShowlistsPrintsThePageTotals {
+    when: ListsShown(it)
+
+    ensures:
+        -- After the page's list, show_activities prints its running total,
+        -- the goal, and one line per insertion class saying what the class
+        -- adds to the page (tex.web:19290).
+        ThePageTotalsArePrinted(it)
+        EachInsertionClassPrintsWhatItAdds(it)
+}
+
+rule ShowlistsPrintsEveryLevel {
+    when: ListsShown(it)
+
+    ensures:
+        -- show_activities prints the nest from the top down -- the output
+        -- routine's level comes before the list it fired from -- each level
+        -- with the mode and the line it was entered on, and \prevdepth for a
+        -- vertical one (tex.web:4394).  The dump is preceded by a blank line
+        -- (tex.web:4400), and a level whose line is negative is the output
+        -- routine's (tex.web:19927).
+        TheLevelsArePrintedFromTheTopDown(it)
+        EachLevelStartsWithItsModeLine(it)
+        TheVerticalLevelEndsWithPrevdepth(it)
+        TheOutputRoutineLevelIsMarked(it)
+}
+
+rule ShowlistsPrintsTheRecentContributions {
+    when: ListsShown(it)
+
+    ensures:
+        -- The outermost level's list is the contribution list, not the
+        -- page: show_activities prints "### recent contributions:" when
+        -- link(contrib_head) is not empty and then shows that list
+        -- (tex.web:4414).  An output routine therefore sees what the fired
+        -- page left over, and the page header above it is absent while the
+        -- page is empty.
+        TheContributionsFollowThePage(it)
+        ThePageHeaderNeedsAPage(it)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- P1. What is not printed.  show_activities prints each level's header and
+--     its list; it prints no \spacefactor line, so neither does this
+--     engine.
+--
+-- P2. The limits.  \showboxdepth starts at zero and \showboxbreadth at zero,
+--     as in INITEX; a breadth of zero or less means five (tex.web:3895), so
+--     the default \showbox prints one line per box and cuts every list.
+--
+-- P3. The units.  Dimensions print as scaled points divided by 65536, five
+--     decimals at most, and glue prints with no unit at all -- "\glue 3.33333
+--     plus 1.66498 minus 1.11221" -- because print_spec is called with an
+--     empty unit (tex.web:3797).
+
+rule AShowboxPrintsOk {
+    when: BoxShown(it)
+
+    ensures:
+        -- `\showbox` falls through to <Complete a potentially long \show
+        -- command>, which prints "! OK." (tex.web:23729).  \show and
+        -- \showthe goto common_ending instead and print no such line.
+        -- It is not an error: common_ending decrements error_count when the
+        -- interaction is below errorstop, so it belongs in the ordered
+        -- complaint list rather than in diagnostics().
+        TheComplaintListEndsWithOk(it)
+}
+
+rule AShowlistsPrintsOk {
+    when: ListsShown(it)
+
+    ensures:
+        -- \showlists takes the same fall-through path as \showbox
+        -- (tex.web:23676), so it too ends with "! OK.".
+        TheComplaintListEndsWithOk(it)
+}

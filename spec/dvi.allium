@@ -1,0 +1,209 @@
+-- allium: 3
+-- Prelum M1 — the DVI writer: the page list in, DVI bytes out.
+--
+-- Reference: tex.web 601-623 (hlist_out and vlist_out), 11800-12300 (the
+-- opcodes and the preamble), 12690-12760 (the postamble), and
+-- docs/01-architecture.md 7.
+--
+-- DVI is the byte contract with pdftex: it serialises the page's box list,
+-- not the scene.  So the writer measures nothing and decides nothing about
+-- how a page looks; it walks the list, emits a cursor movement wherever the
+-- reference point has to change, and leaves the font to the viewer.  What it
+-- does decide is the *encoding* of each step: the narrowest movement that
+-- holds the value, one definition per font, and a postamble that repeats
+-- every definition so a reader that only scans the tail still finds them.
+--
+-- The writer keeps two positions, as tex.web does: where TeX's model has the
+-- reference point and where a reader thinks it is (tex.web:12261).  A movement
+-- is written only when the two disagree, and the movement stacks let it reuse
+-- an earlier command with y0/z0/w0/x0 (tex.web:12075).
+--
+-- Not modelled here: \special, colour, images and links, which have no DVI
+-- form; and insertions and marks, which the page builder does not produce yet.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule ThePreambleRecordsTheUnits {
+    when: AJobIsWritten(it, job)
+
+    ensures:
+        -- PRE, the format id, the unit fraction and the magnification, then
+        -- the comment as a length-prefixed string (tex.web:12150).
+        TheFileStartsWithAPre(it, job)
+        OneUnitIsOneScaledPoint(it, job)
+}
+
+rule APageStartsWithABop {
+    when: APageIsWritten(it, page)
+
+    ensures:
+        -- The bop carries \count0 through \count9 and the offset of the
+        -- previous bop, which is -1 on the first page (tex.web:12734).
+        TheBopCarriesTheTenCounts(it, page)
+        TheBopPointsAtThePreviousPage(it, page)
+}
+
+rule APageIsAnHboxOrAVbox {
+    when: APageIsWritten(it, box)
+
+    ensures:
+        -- `ship_out` takes either kind of box and calls the list routine that
+        -- matches it (tex.web:12738), so `\shipout\hbox{x}` is a page whose
+        -- commands come from `hlist_out`.  A writer that only accepts vboxes
+        -- does not write an error for the hbox page -- it writes nothing,
+        -- which is why the CLI's filter to vboxes went unnoticed.
+        TheBoxIsWrittenAtTheOrigin(it, box)
+        TheListRoutineMatchesTheBox(it, box)
+}
+
+rule ACharacterIsSetWhereTheCursorIs {
+    when: AGlyphIsWritten(it, glyph)
+
+    ensures:
+        -- set_char sets the character at the reference point and advances by
+        -- its width; a code above 127 needs set1, which the font's encoding
+        -- makes possible (tex.web:11840).
+        TheGlyphIsSetAtTheReferencePoint(it, glyph)
+        ACodeAbove127IsASet1(it, glyph)
+}
+
+rule AKernAndAGlueAdvanceTheCursor {
+    when: ASpaceIsWritten(it, space)
+
+    ensures:
+        -- A kern moves by its width and a glue by the width the box's
+        -- setting gives it; neither draws anything (tex.web:12180).
+        TheCursorAdvancesByTheSpace(it, space)
+}
+
+rule AMovementIsRelative {
+    when: AReferencePointMoves(it, move)
+
+    ensures:
+        -- The writer moves by the difference from where the cursor is, in
+        -- the narrowest of right1..right4 or down1..down4 that holds it
+        -- (tex.web:12150).
+        TheMovementIsTheDifference(it, move)
+        TheMovementIsAsNarrowAsItFits(it, move)
+}
+
+rule ARepeatedMovementIsReused {
+    when: AReferencePointMoves(it, move)
+
+    requires:
+        TheSameDistanceWasMovedBefore(it, move)
+
+    ensures:
+        -- The earlier command is rewritten to y1/z1/w1/x1 and the new one is
+        -- the parameterless y0/z0/w0/x0, so the second movement costs one
+        -- byte instead of four (tex.web:12131).  A byte that has already
+        -- left the output buffer cannot be rewritten, and then the movement
+        -- is written out again in full (tex.web:12210).
+        TheFirstCommandBecomesTheRegister(it, move)
+        TheSecondCommandIsParameterless(it, move)
+}
+
+rule AnEmptyBoxLeavesNoPush {
+    when: ABoxIsPushed(it, box)
+
+    requires:
+        TheBoxDrawsNothing(it, box)
+
+    ensures:
+        -- dvi_pop cancels a push that its pop follows immediately, so a box
+        -- with nothing in it costs no bytes at all (tex.web:11965).
+        ThePushAndPopAreNotWritten(it, box)
+}
+
+rule AVerticalRuleIsAPutRule {
+    when: ARuleIsWritten(it, rule)
+
+    requires:
+        TheRuleIsInAVerticalList(it, rule)
+
+    ensures:
+        -- put_rule leaves the reference point alone, which a vlist rule
+        -- needs because the cursor has already moved past its bottom; an
+        -- hlist rule is a set_rule, which advances it (tex.web:12602).
+        TheCursorStaysPut(it, rule)
+}
+
+rule ARulePatternFillsTheGlue {
+    when: ALeaderIsWritten(it, leader)
+
+    requires:
+        ThePatternIsARule(it, leader)
+
+    ensures:
+        -- A rule is not repeated: TeX draws one rule whose width is the
+        -- glue's and whose height and depth are the pattern's
+        -- (tex.web:12464).
+        OneRuleFillsTheRoom(it, leader)
+}
+
+rule APopRestoresTheReferencePoint {
+    when: ABoxIsPushed(it, box)
+
+    ensures:
+        -- A push saves the reference point and a pop restores it, so a box
+        -- can be set at an absolute place without disturbing its neighbours;
+        -- the postamble records the deepest nesting reached (tex.web:12720).
+        ThePopReturnsToTheSavedPoint(it, box)
+        ThePostambleRecordsTheDepth(it, box)
+}
+
+rule ARuleIsASetRule {
+    when: ARuleIsWritten(it, rule)
+
+    ensures:
+        -- A running dimension takes the enclosing box's, and a rule with no
+        -- height or no width is not drawn (tex.web:12418).
+        ARunningDimensionTakesTheBox(it, rule)
+        AnEmptyRuleIsNotDrawn(it, rule)
+}
+
+rule AFontIsDefinedBeforeItIsSelected {
+    when: AFontIsSelected(it, font)
+
+    ensures:
+        -- The first use of a font writes its fnt_def and every later use
+        -- only selects the number it got, in order of first use
+        -- (tex.web:11980).
+        TheFontIsDefinedOnce(it, font)
+        TheDefinitionComesFirst(it, font)
+}
+
+rule ThePostambleListsTheFonts {
+    when: AJobIsWritten(it, job)
+
+    ensures:
+        -- The postamble names the last bop, the units again, the largest
+        -- page, the stack depth, the page count, and the definition of every
+        -- font the file used (tex.web:12702).  A reader that only scans the
+        -- tail, as dvipdfmx does, needs the definitions to be here.
+        ThePostambleNamesTheLastPage(it, job)
+        EveryFontIsDefinedInThePostamble(it, job)
+}
+
+rule TheFileEndsWithTheSignature {
+    when: AJobIsWritten(it, job)
+
+    ensures:
+        -- post_post points at the postamble and carries the id byte, then at
+        -- least four 223 bytes follow, padded to a multiple of four
+        -- (tex.web:12750).
+        TheFileEndsWithFour223s(it, job)
+        TheFileIsAPowerOfTwoLong(it, job)
+}
+
+rule ADiscretionaryIsDropped {
+    when: ADiscretionaryIsWritten(it, disc)
+
+    ensures:
+        -- A disc node that survives to shipout prints nothing: TeX's own
+        -- hlist_out has no case for it, because line breaking removes them
+        -- all (tex.web:6226).
+        TheDiscLeavesNoMark(it, disc)
+}

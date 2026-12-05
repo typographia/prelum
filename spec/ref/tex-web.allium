@@ -1,0 +1,120 @@
+-- allium: 3
+-- Reference model: tex.web — the engine, not the port.
+--
+-- The specs beside this directory describe Prelum: what our code must do, with
+-- one obligation per rule and a test in `crates/`.  This directory describes
+-- the *reference programs* instead, and the tests are in `tools/prelum-refgate`:
+-- each one runs the real binary and asserts the fact modelled here.  The
+-- point is that our module specs are our beliefs about TeX; a reference model
+-- checked against `pdftex` is evidence.
+--
+-- Source of record: `refs/engines/texlive-source/texk/web2c/tex.web`.  The
+-- citations are line numbers in that file; `tools/check-refspec.py` resolves
+-- every one of them, so a citation that drifts with a TeX Live update is a
+-- failed check rather than a stale comment.
+--
+-- What is modelled: the parts of the engine whose output is observable in the
+-- four gates — the DVI bytes, the box list, the token stream, the transcript.
+-- Not modelled: the macro language, the paragraph breaker, maths.  Those are
+-- modelled in the port's own specs, where the obligations are about our code.
+
+------------------------------------------------------------
+-- The run
+------------------------------------------------------------
+
+-- `r` below is one run of the engine over one document: the input bytes, the
+-- DVI it wrote, the pages it shipped, and the transcript.  Allium's rules take
+-- bare names, so the run is described here rather than as an entity; what the
+-- rules say about it is what the tests in `tools/prelum-refgate` check.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule AnEmptyBoxWritesNoPushPop {
+    when: ABoxIsShipped(r, box)
+
+    requires:
+        TheBoxDrawsNothing(box)
+
+    ensures:
+        -- `dvi_pop` cancels a `push` that is immediately followed by its
+        -- `pop`, so a box with nothing in it leaves no bytes at all
+        -- (tex.web:11970).  A reader therefore cannot tell an empty box from
+        -- no box, which is why the DVI gate cannot check box structure --
+        -- only what is drawn and where.
+        NoPushPopPairIsWritten(r)
+}
+
+rule AGlueIsRoundedAsARunningTotal {
+    when: ALineIsShipped(r, line)
+
+    requires:
+        TheLineStretchesGlue(line)
+
+    ensures:
+        -- `cur_glue` accumulates the stretch and `cur_g` is the box's ratio
+        -- applied to that total, so the advance of one glue is the new
+        -- rounded value minus the old (tex.web:12439).  Two equal spaces in
+        -- one line can therefore advance by different amounts, one unit
+        -- apart, and a writer that rounds each glue by itself puts every
+        -- character after the second space one unit away from TeX's place.
+        TheSpacesOfTheLineAreNotAllEqual(r, line)
+        TheLineEndsAtItsTarget(r, line)
+}
+
+rule AMovementIsReusedWhileItsByteIsBuffered {
+    when: AMovementIsWritten(r, width)
+
+    requires:
+        AnEarlierMovementOfTheSameWidthIsInTheBuffer(r, width)
+
+    ensures:
+        -- The earlier command is rewritten from `down`/`right` to
+        -- `y1`/`z1`/`w1`/`x1` and the new one becomes the parameterless
+        -- `y0`/`z0`/`w0`/`x0` (tex.web:12075).  A byte that has left the
+        -- output buffer can no longer be rewritten (tex.web:12210), so the
+        -- same document writes two full commands when the two movements are
+        -- further apart than the buffer -- and the buffer size is a
+        -- `texmf.cnf` setting, not the 800 of tex.web.
+        TheEarlierCommandSetsTheRegister(r, width)
+        TheNewCommandIsParameterless(r, width)
+}
+
+rule AFontIsDefinedAtItsFirstUse {
+    when: AFontIsUsed(r, font)
+
+    requires:
+        TheFontHasNotBeenDefined(r, font)
+
+    ensures:
+        -- `dvi_font_def` runs where the file first draws with the font, and
+        -- `fnt_num` follows it (tex.web:12383).  The definition therefore
+        -- sits inside whatever box the first character is in, after that
+        -- box's `push`, and never at the start of the page.
+        TheDefinitionComesBeforeTheSelection(r, font)
+        TheDefinitionIsInsideTheFirstBox(r, font)
+}
+
+rule ARuleInAVlistIsAPutRule {
+    when: ARuleIsShipped(r, rule)
+
+    ensures:
+        -- A rule in a vertical list is `put_rule`, which draws without moving
+        -- the reference point; one in a horizontal list is `set_rule`, which
+        -- moves it by the rule's width (tex.web:12427, 12603).  The
+        -- difference is visible in the byte stream, so a writer that used one
+        -- opcode for both would still set the same items and still be wrong.
+        AVerticalRuleIsAPutRule(r, rule)
+        AHorizontalRuleIsASetRule(r, rule)
+}
+
+rule ThePageCountsAreTakenAtShipTime {
+    when: APageIsShipped(r, page)
+
+    ensures:
+        -- The ten `\count` registers are recorded in the bop when the page is
+        -- shipped, not when the run ends (tex.web:12650), so an output
+        -- routine that increments `\count0` numbers the pages.
+        TheBopCarriesTheCountsOfThatPage(r, page)
+}

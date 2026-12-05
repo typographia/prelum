@@ -1,0 +1,143 @@
+-- allium: 3
+-- Prelum M1 — the DVI reader: a file back into the items it sets.
+--
+-- Reference: tex.web 11800-12300 (the opcodes), 12690-12760 (the postamble),
+-- and docs/01-architecture.md, which says why a reader exists at all: without
+-- it a divergence between our DVI and pdftex's is a byte offset, and with it
+-- it is a page and an item.
+--
+-- DVI has no boxes.  It is a flat stream of "put this character here, move
+-- there, draw a rule", so the reader does not invent a box structure: it
+-- returns, for each page, the items the page sets and the place each one
+-- lands at.  That is the only reading that does not guess, and it is exactly
+-- what a comparison needs.
+--
+-- The one thing a DVI leaves out is how wide a character is.  `set_char`
+-- means "set this character and advance by its width", and the width is in
+-- the font's metrics, so the reader takes a Metrics alongside the bytes.
+--
+-- Not modelled here: the postamble's page list, which only a reader that
+-- seeks backwards needs; font areas; and the pages a `post` follows.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule APageIsTheItemsItSets {
+    when: APageIsRead(it, page)
+
+    ensures:
+        -- The items come back in the order the file sets them, each with the
+        -- reference point it was set at: a glyph at its baseline, a rule with
+        -- its bottom-left corner at the cursor (tex.web:12420).
+        TheItemsAreInFileOrder(it, page)
+        EachItemCarriesItsPlace(it, page)
+}
+
+rule ACharacterAdvancesTheCursor {
+    when: ACharacterIsRead(it, glyph)
+
+    ensures:
+        -- set_char moves the reference point past the character by the
+        -- font's width, so the next character needs no movement of its own;
+        -- without a width the reader cannot place anything after it and says
+        -- so instead of guessing zero (tex.web:11840).
+        TheCursorMovesByTheWidth(it, glyph)
+        AMissingWidthIsAnError(it, glyph)
+}
+
+rule AnUnsignedQuantityIsReadUnsigned {
+    when: AnOpcodeWithAnUnsignedOperandIsRead(it, op)
+
+    ensures:
+        -- The character code of set1..set4, the length of a xxx and the id
+        -- of a fnt or fnt_def are unsigned bytes (dvitype.web:307).  Reading
+        -- them with the signed quantity reader turns a 200-byte special into
+        -- -56, and the file is then rejected as "not a DVI file" -- which is
+        -- what pgf's first \special (a 200-byte PostScript header) does.
+        TheOperandIsNotNegative(it)
+}
+
+rule APushSavesAndAPopRestores {
+    when: ABoxIsRead(it, box)
+
+    ensures:
+        -- push saves the reference point and pop puts it back, so the items
+        -- after a box are where the box's neighbours expect them.
+        TheCursorIsRestored(it, box)
+}
+
+rule AMovementMayBeReused {
+    when: AMovementIsRead(it, move)
+
+    ensures:
+        -- w1..w4 set w and y1..y4 set y, so a later w0 or y0 moves by the
+        -- register without repeating the amount: that is how pdftex writes a
+        -- page shorter than ours (tex.web:12075).
+        TheLastWIsReused(it, move)
+        TheLastYIsReused(it, move)
+}
+
+rule ARightDoesNotSetW {
+    when: AMovementIsRead(it, move)
+
+    requires:
+        TheMovementIsARightOrADown(it, move)
+
+    ensures:
+        -- Only w1..w4 change w and only y1..y4 change y (dvitype.web:521), so
+        -- a w0 after a right moves by whatever w was before.  A reader that
+        -- let a right set w would place the next character where pdftex does
+        -- not.
+        TheRegisterKeepsItsValue(it, move)
+}
+
+rule APopRestoresTheRegisters {
+    when: ABoxIsRead(it, box)
+
+    ensures:
+        -- push saves w, x, y and z as well as the position (dvitype.web:499).
+        -- That is what lets TeX forget the movements inside a box when the
+        -- box ends: the pop puts the registers back (tex.web:12233).
+        TheRegistersAreRestored(it, box)
+}
+
+rule AFontNumberSelectsItsDefinition {
+    when: AFontIsSelected(it, font)
+
+    ensures:
+        -- A glyph records the number fnt_num selected, and the number is an
+        -- index into the definitions, not a name.
+        TheGlyphCarriesTheSelectedNumber(it, font)
+        TheDefinitionIsNumbered(it, font)
+}
+
+rule TheFirstDivergenceIsAPageAndAnItem {
+    when: TwoDocumentsAreCompared(it, ours, theirs)
+
+    ensures:
+        -- The comparison walks the pages and then the items of each page, and
+        -- reports the first place they differ, or nothing when they set the
+        -- same items in the same places.
+        TheDivergenceIsTheFirstOne(it, ours, theirs)
+        IdenticalDocumentsHaveNoDivergence(it, ours, theirs)
+}
+
+rule ThePreambleMustBeDvis {
+    when: AFileIsRead(it, bytes)
+
+    ensures:
+        -- A file that does not start with pre, or that is in other units, is
+        -- not a DVI we can compare item for item.
+        AWrongPreambleIsAnError(it, bytes)
+}
+
+rule ATruncatedFileIsAnError {
+    when: AFileIsRead(it, bytes)
+
+    ensures:
+        -- The reader reports what is wrong with a file rather than panicking
+        -- on it: a file that ends in the middle of an item, an opcode with no
+        -- meaning, or a page that never ended.
+        AShortFileIsAnError(it, bytes)
+}

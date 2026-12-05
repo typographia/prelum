@@ -1,0 +1,122 @@
+-- allium: 3
+-- Prelum L3 — delimiters and radicals.
+--
+-- Reference: `var_delimiter` (tex.web:13906), the size walk
+-- (tex.web:13940), the character lists (tex.web:13970), the extensible
+-- recipe (tex.web:14022), `make_radical` (tex.web:14476) and `overbar`
+-- (tex.web:13882).
+--
+-- A delimiter code names a small variant and a large one.  The small one is
+-- looked up from the current size down to text size, walking each family's
+-- character list; the large one is tried only when nothing small is tall
+-- enough.  A character with an extensible recipe is built from its pieces,
+-- so it can be as tall as the caller asks.
+--
+-- Not modelled: the pair that `\left`/`\right` makes, which is in
+-- mathleftright.allium, and the index of `\root n \of`, which is in
+-- mathroot.allium.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule ADelimiterIsBuiltFromItsRecipe {
+    when: ADelimiterIsMade(it, delimiter, height)
+
+    requires:
+        TheCharacterHasARecipe(it, delimiter)
+
+    ensures:
+        -- The box holds the top, as many repeatable modules as the height
+        -- asks for, the middle if there is one, and the bottom; its width is
+        -- the module's, italic correction included, and its height is the
+        -- top piece's own (tex.web:14022).
+        TheBoxHoldsThePieces(it)
+        TheBoxIsAsWideAsItsModule(it)
+}
+
+rule TheDelimiterIsCenteredOnTheAxis {
+    when: ADelimiterIsMade(it, delimiter, height)
+
+    ensures:
+        -- The box is shifted by half its height minus depth, less the axis
+        -- height of the style (tex.web:13932).
+        TheBoxIsShiftedToTheAxis(it)
+}
+
+rule ATallerVariantIsTriedWhenTheSizeRunsOut {
+    when: ADelimiterIsMade(it, delimiter, height)
+
+    requires:
+        NoSmallVariantIsTallEnough(it, delimiter, height)
+
+    ensures:
+        -- The large variant is looked up the same way, from the current
+        -- size down to text size; when neither is tall enough, the tallest
+        -- one seen is used (tex.web:13921).
+        TheLargeVariantIsUsed(it)
+}
+
+rule AListTagWalksToTheNextVariant {
+    when: ADelimiterIsMade(it, delimiter, height)
+
+    requires:
+        TheCharacterHasAList(it, delimiter)
+
+    ensures:
+        -- A list tag names the next character to try in the same family,
+        -- which is how a font offers progressively larger versions of a
+        -- symbol (tex.web:13976).
+        TheNextCharacterIsTried(it)
+}
+
+rule AMissingDelimiterIsANullBox {
+    when: ADelimiterIsMade(it, delimiter, height)
+
+    requires:
+        NoVariantExists(it, delimiter)
+
+    ensures:
+        -- A null box as wide as \nulldelimiterspace, so that the formula
+        -- keeps its shape (tex.web:13917).
+        TheBoxIsAsWideAsTheNullDelimiterSpace(it)
+}
+
+rule ARadicalPutsTheBodyUnderARule {
+    when: ARadicalIsSet(it, body, style)
+
+    ensures:
+        -- The body is set in the cramped style, the sign is chosen for its
+        -- height plus a clearance, and the rule is as thick as the sign is
+        -- tall, which is how the two line up (tex.web:14476).
+        TheBodyIsSetInTheCrampedStyle(it, body, style)
+        TheRuleSpansTheBody(it)
+}
+
+rule ARadicalIsReadAsANucleus {
+    when: ARadicalIsRead(it, command)
+
+    ensures:
+        -- `\sqrt` is `\radical"270370`: the delimiter names the sign in the
+        -- extension font and its large variant in the symbol font, and the
+        -- atom is ordinary (tex.web:14476).
+        TheBodyBecomesTheNucleus(it)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- P1. The clearance.  A radical's body clears the rule by a rule thickness
+--     plus a quarter of the x-height in display style, and three quarters
+--     of a rule thickness otherwise; if the sign is deeper than that, half
+--     the excess is added.
+--
+-- P2. The pieces.  An extensible character is stacked top to bottom: the
+--     top, the modules, the middle and the modules again, and the bottom.
+--     The module is repeated until the height is reached, and each copy is
+--     a box of its own, because a vertical list measures boxes.
+--
+-- P3. The null delimiter.  A delimiter whose family holds no font, or whose
+--     characters do not exist, is a null box; the formula still sets, and
+--     the space is the one the font says a missing delimiter takes.

@@ -1,0 +1,138 @@
+-- allium: 3
+-- Prelum L3 — operators and their limits.
+--
+-- Reference: the op noad and its subtype (tex.web:13447, tex.web:13454),
+-- `make_op` (tex.web:14679), the displayed-limits box (tex.web:14725), the
+-- spaces it uses (tex.web:13842) and the limit controls (tex.web:21962).
+--
+-- An operator is an atom whose class is Op.  A single-character nucleus is
+-- set as a box of its own so that it can be centered on the axis, and in
+-- display style the character is first replaced by the next one in its
+-- font's list, which is how a large operator grows.  When the limits are
+-- displayed, the scripts are set above and below the operator in one vlist
+-- instead of beside it.
+--
+-- Not modelled: `\displaylimits`, which behaves like `normal` here, and the
+-- `\mathop` of a boxed nucleus keeping its own shift.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule AnOperatorIsCenteredOnTheAxis {
+    when: AnOperatorIsSet(it, atom, style)
+
+    requires:
+        TheOperatorIsACharacter(atom)
+
+    ensures:
+        -- The character is boxed and shifted by half its height minus
+        -- depth, less the axis height, so the operator sits on the axis
+        -- rather than on the baseline (tex.web:14695).
+        TheBoxIsShiftedToTheAxis(it)
+}
+
+rule ADisplayedOperatorIsEnlarged {
+    when: AnOperatorIsSet(it, atom, style)
+
+    requires:
+        TheCharacterHasALargerVariant(atom, style)
+
+    ensures:
+        -- In display style a character with a list tag is replaced by the
+        -- character the tag names, when the font has it (tex.web:14683).
+        TheLargerGlyphIsUsed(it)
+}
+
+rule TheLimitsAreSetAboveAndBelow {
+    when: TheLimitsAreDisplayed(it, atom, style)
+
+    ensures:
+        -- The superscript, the operator and the subscript are stacked in a
+        -- vlist, with a kern on either side of the operator and a padding
+        -- kern at the top and the bottom (tex.web:14725).
+        TheThreePartsAreStacked(it)
+}
+
+rule TheLimitSpacesComeFromTheExtensionFont {
+    when: TheLimitsAreDisplayed(it, atom, style)
+
+    ensures:
+        -- The space above the operator is big_op_spacing3 less the
+        -- superscript's depth, but no less than big_op_spacing1; below it
+        -- is big_op_spacing4 less the subscript's height, but no less than
+        -- big_op_spacing2; and big_op_spacing5 pads both ends
+        -- (tex.web:14734).
+        TheSpacesAreTheBigOpSpacings(it)
+}
+
+rule TheLimitsAreSkewedByTheItalicCorrection {
+    when: TheLimitsAreDisplayed(it, atom, style)
+
+    requires:
+        TheOperatorIsACharacter(atom)
+
+    ensures:
+        -- The superscript is shifted half the italic correction to the
+        -- right and the subscript half to the left, so the limits follow
+        -- the slant of the operator (tex.web:14731).
+        TheLimitsAreSkewed(it)
+}
+
+rule TheLimitsAreMadeEquallyWide {
+    when: TheLimitsAreDisplayed(it, atom, style)
+
+    ensures:
+        -- All three parts are reboxed to the widest of them, so the limits
+        -- are centered over the operator (tex.web:14729).
+        ThePartsHaveTheWiderWidth(it)
+}
+
+rule TheDisplayStyleDecidesWhereTheLimitsGo {
+    when: AnOperatorIsSet(it, atom, style)
+
+    ensures:
+        -- `normal` puts the limits above and below in display style only;
+        -- `\limits` forces that everywhere and `\nolimits` forbids it
+        -- everywhere (tex.web:14681).
+        TheLimitsFollowTheStyle(it)
+}
+
+rule TheLimitControlBelongsToItsOperator {
+    when: ALimitControlIsRead(it, command)
+
+    ensures:
+        -- `\limits` and `\nolimits` are not items of the list: they change
+        -- the operator in front of them, and the scripts that follow are
+        -- still that operator's (tex.web:21962).
+        TheControlChangesTheLastOperator(it)
+}
+
+rule ALimitControlNeedsAnOperator {
+    when: ALimitControlIsRead(it, command)
+
+    ensures:
+        -- TeX reports "Limit controls must follow a math operator" and
+        -- ignores the command; the parser refuses the formula, because the
+        -- operator it was meant for is not there.
+        TheRunStopsWithItsPosition(it)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- P1. The box.  `make_op` sets a character nucleus through `clean_box`, so
+--     even an operator with no scripts is a box rather than a bare glyph.
+--     That is what makes the shift meaningful, and what makes a following
+--     `make_scripts` treat the nucleus as a box and push the scripts out by
+--     its height and depth.
+--
+-- P2. The width.  With a subscript and no displayed limits, the italic
+--     correction is removed from the operator's width and returned as the
+--     offset between the scripts; with limits it stays in the box, because
+--     the limits are centered on the operator's full width.
+--
+-- P3. The class.  The parser reads `\limits` and `\nolimits` as part of the
+--     list scan, not as items: they are checked against the atom at the end
+--     of the list, and a control with no operator behind it is an error.

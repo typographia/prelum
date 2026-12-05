@@ -1,0 +1,665 @@
+-- allium: 3
+-- Prelum L1 — the main loop.
+--
+-- Reference: main_control (tex.web:20034), the conditional machinery
+-- (tex.web:9716 conditional, 9659 pass_text), and scan_int (tex.web:8707).
+--
+-- Why it exists: this is the machine that turns expanded tokens into actions.
+-- L0 decides what a token *is*; L1 decides what it *does*.  Everything above
+-- it — paragraphs, boxes, \shipout — hangs off the dispatch in main_control,
+-- so the shape of that dispatch is the shape of the rest of the engine.
+--
+-- The spec is deliberately smaller than the loop: it says what an assignment
+-- means, not how the scanner is written.  The one place where the scanner's
+-- mechanics are observable is the trailing space in a number (rule
+-- NumberScanDiscardsATrailingSpace), which is why it is stated as a rule.
+
+------------------------------------------------------------
+-- Enumerations
+------------------------------------------------------------
+
+enum StopReason {
+    running
+    end_of_input
+    unsupported
+}
+
+------------------------------------------------------------
+-- Entities and Variants
+------------------------------------------------------------
+
+entity Interpreter {
+    -- Where the loop stopped, if it has.
+    stop: StopReason
+    -- Conditionals opened and not yet closed.
+    conditional_depth: Integer
+    -- Non-primitive tokens the loop has read, in order.
+    token_count: Integer
+
+    invariant ConditionalDepthIsNotNegative {
+        conditional_depth >= 0
+    }
+}
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule CatcodeAssignmentTakesEffect {
+    when: CatcodeAssigned(it, ch, cat)
+
+    requires:
+        true
+
+    ensures:
+        -- The table is the only thing that changes: a character digested after
+        -- the assignment is tokenized with the new catcode, so
+        -- \`\catcode`z=13 z` ends with an active z.
+        CatcodeOf(it, ch) = cat
+}
+
+rule CatcodeIsRestoredByAGroup {
+    when: GroupEnded(it)
+
+    requires:
+        CatcodeWasAssignedInThisGroup(it, ch)
+
+    ensures:
+        -- The save stack holds the old value, so the catcode outside the group
+        -- is the one from before the assignment.
+        CatcodeOf(it, ch) = CatcodeBeforeAssignment(it, ch)
+}
+
+rule CatcodeAcceptsAControlSymbolArgument {
+    when: CatcodeAssigned(it, ch, cat)
+
+    requires:
+        TheArgumentWasACharacterConstant(ch)
+
+    ensures:
+        -- `\@ is 64 and `\^^@ is 0: a one-character control sequence
+        -- stands for the character it names.
+        ch = CharacterCodeOfTheConstant(it)
+}
+
+rule CatcodeCanBeQueriedAsANumber {
+    when: CatcodeAssigned(it, ch, cat)
+
+    requires:
+        TheValueWasACatcodeQuery(ch)
+
+    ensures:
+        -- \catcode`U=\catcode`# reads the table rather than a literal.
+        cat = CatcodeOf(it, TheQueriedCharacter(it))
+}
+
+rule EndlinecharIsAssignable {
+    when: EndlinecharAssigned(it, ch)
+
+    requires:
+        true
+
+    ensures:
+        -- The new value applies to lines read afterwards, and to the end of the
+        -- current line, which is why \`\endlinechar=32 x` ends with a space.
+        EndlineCharacterOf(it) = ch
+}
+
+rule InputLineNumberIsTheCurrentLine {
+    when: InputLineNumberRead(it, n)
+
+    requires:
+        AFileIsBeingRead(it)
+
+    ensures:
+        -- \inputlineno is the line counter of the innermost file
+        -- (tex.web:8431, the last_item case): the first line is 1, and a
+        -- macro body reports the line that called it, because a token list
+        -- has no line of its own.
+        n = TheLineOfTheFile(it)
+}
+
+rule InputLineNumberIsReadOnly {
+    when: InputLineNumberAssigned(it)
+
+    requires:
+        true
+
+    ensures:
+        -- It is a last_item, not a parameter: \inputlineno=5 is
+        -- "You can't use `\inputlineno' in vertical mode", and the
+        -- counter is unchanged.  Every command is in vertical mode here,
+        -- because there is no paragraph builder yet.
+        Reported(it, "You can't use `\inputlineno' in vertical mode")
+        TheLineNumberIsUnchanged(it)
+}
+rule NumberScanDiscardsATrailingSpace {
+    when: IntegerScanned(it, n)
+
+    requires:
+        TheTokenAfterTheDigitsIsASpace(it)
+
+    ensures:
+        -- The space is dropped, not backed up (tex.web:8770).  This is
+        -- observable: in \`\catcode`z=13 z` the space ends the number, so
+        -- the z is digested after the assignment and is active; with
+        -- \`\catcode`z=13z` the z is read while scanning the number, is
+        -- backed up as a letter, and stays a letter.
+        NextTokenIsDigestedAfterTheAssignment(it)
+}
+
+
+rule AnInternalUnitDoesNotScanTheSpaceAfterIt {
+    when: DimensionScanned(it)
+
+    requires:
+        TheUnitWasAnInternalQuantity(it)
+
+    ensures:
+        -- @<Scan for units that are internal dimensions@> jumps straight to
+        -- attach_sign (tex.web:8979), past @<Scan an optional space@>
+        -- (tex.web:8864).  The register's own number already dropped the
+        -- space (NumberScanDiscardsATrailingSpace), so the next token must
+        -- be left for the main loop.  This is observable:
+        -- \dimen@=0\dimen1 \ifdim\dimen@>1pt compares the *old* \dimen@,
+        -- because the assignment has not landed yet, and the \ifdim must
+        -- not be expanded from inside the scan.
+        NextTokenIsDigestedAfterTheAssignment(it)
+}
+
+rule MissingNumberIsZero {
+    when: IntegerScanned(it, n)
+
+    requires:
+        TheNextTokenIsNotANumber(it)
+
+    ensures:
+        -- TeX reports the error and continues with 0 (tex.web:8803); it does
+        -- not abandon the assignment.  trip.tex depends on this: its
+        -- \countdef\countz has no register number, so \countz becomes \count0.
+        n = 0
+        Reported(it, "Missing number, treated as zero")
+}
+
+rule IfdimComparesDimensions {
+    when: ConditionalEvaluated(it, ifdim, a, rel, b)
+
+    requires:
+        rel = "<" or rel = ">" or rel = "="
+
+    ensures:
+        -- scan_dimen on both sides, then the comparison: \ifdim\dimen0=1pt
+        -- is true when \dimen0 holds exactly 65536 scaled points, so 1pt and
+        -- 1.0pt compare equal.
+        BranchTaken(it) = CompareDimensions(it, a, rel, b)
+}
+
+rule AConditionalIsExecutedWhileScanning {
+    when: ValueScanned(it)
+
+    requires:
+        TheValueContainedAConditional(it)
+
+    ensures:
+        -- Conditionals are expandable: expand has a case for if_test
+        -- (tex.web:7690), so get_x_token executes one instead of returning it.
+        -- A conditional inside a scanned value therefore takes its branch
+        -- during the scan.
+        TheConditionalWasExecuted(it)
+}
+
+rule IfxComparesMeaningsNotNames {
+    when: ConditionalEvaluated(it, ifx, a, b)
+
+    requires:
+        true
+
+    ensures:
+        -- Two undefined control sequences are equal; a defined one is not; a
+        -- character compares its catcode as well as its code.
+        BranchTaken(it) = SameMeaning(it, a, b)
+}
+
+rule IfxComparesALetCharacter {
+    when: ConditionalEvaluated(it, ifx, a, b)
+
+    requires:
+        OneOperandIsAControlSequenceLetToACharacter(it)
+
+    ensures:
+        -- \let\b=/ makes \b a character token, so \ifx\b/ is true even
+        -- though one side is a control sequence: the comparison is on the
+        -- meanings, and that meaning is the character.  \futurelet is built
+        -- on this -- it \let's a scratch control sequence to the next token
+        -- and the caller asks \ifx what it is (tex.web:9840).
+        BranchTaken(it) = TheControlSequenceMeansThatCharacter(it)
+}
+
+rule IfComparesCharacterCodes {
+    when: ConditionalEvaluated(it, if_char, a, b)
+
+    requires:
+        BothOperandsAreCharacters(it)
+
+    ensures:
+        -- Only the character code is compared, not the catcode: \if aa is
+        -- true and \if ab is false (tex.web:9837).
+        BranchTaken(it) = CharacterCodesEqual(it)
+}
+
+rule IfTreatsANonCharacterAsOneValue {
+    when: ConditionalEvaluated(it, if_char, a, b)
+
+    requires:
+        AnOperandIsNotACharacter(it)
+
+    ensures:
+        -- A token that is not a character becomes (relax, 256), so
+        -- \if\relax\relax is true and \if\relax a is false (tex.web:9828).
+        BranchTaken(it) = NeitherOperandIsACharacter(it)
+}
+
+rule IfExpandsItsOperands {
+    when: ConditionalEvaluated(it, if_char, a, b)
+
+    requires:
+        AnOperandIsAMacro(it)
+
+    ensures:
+        -- get_x_token_or_active_char (tex.web:9818) reads both sides with
+        -- get_x_token: \def\a{x}\def\b{x}\if\a\b is true, and \def\b{y}
+        -- makes it false.
+        BranchTaken(it) = ExpandedOperandsMatch(it)
+}
+
+rule IfcatComparesCategoryCodes {
+    when: ConditionalEvaluated(it, ifcat, a, b)
+
+    requires:
+        true
+
+    ensures:
+        -- The command code, not the character: \ifcat ab is true because
+        -- both are letters, \ifcat 12 because both are other, and
+        -- \ifcat a\relax is false (tex.web:9837).
+        BranchTaken(it) = CategoryCodesEqual(it)
+}
+
+rule ASpaceAfterACharacterIsAnOperand {
+    when: ConditionalEvaluated(it, if_char, a, b)
+
+    requires:
+        ASpaceFollowsTheFirstOperand(it)
+
+    ensures:
+        -- The operand scan is get_token, which does not skip a space that
+        -- the lexer left in mid_line: \if a a compares a with the space and
+        -- is false, while \if aa is true.  \ifx behaves the same way
+        -- (tex.web:9846), so \ifx a a is false.
+        BranchTaken(it) = TheSpaceIsTheSecondOperand(it)
+}
+
+rule IfoddTestsTheLowBit {
+    when: ConditionalEvaluated(it, ifodd, n)
+
+    requires:
+        true
+
+    ensures:
+        -- The condition is the low bit, not the sign: 1 and -1 are odd,
+        -- 2 and 0 are not (tex.web:9812).
+        TheBranchIsTaken(it) = TheIntegerIsOdd(n)
+}
+
+rule IfoddScansAnInteger {
+    when: ConditionalEvaluated(it, ifodd, n)
+
+    requires:
+        TheOperandIsAnInternalQuantity(it)
+
+    ensures:
+        -- \ifodd is a scanner like \ifnum: \count0=3 then \ifodd\count0
+        -- takes the true branch, because the count is read and expanded.
+        n = TheValueOfTheInternal(it)
+}
+rule ABoxConditionalTestsTheRegister {
+    when: ConditionalEvaluated(it, box_test, kind, n)
+
+    requires:
+        true
+
+    ensures:
+        -- \ifvoid is true when the register holds nothing, \ifhbox when it
+        -- holds an \hbox and \ifvbox when it holds a \vbox; each of the
+        -- other two is then false (tex.web:10036).
+        TheBranchIsTaken(it) = TheRegisterHolds(it, kind)
+}
+
+rule IfcaseSelectsTheCase {
+    when: ConditionalEvaluated(it, ifcase, n)
+
+    requires:
+        AFormFollowsForTheValue(it)
+
+    ensures:
+        -- \ifcase1 a\or b\else c\fi is b: the cases are counted from
+        -- zero, and the n-th \or starts the branch that runs (tex.web:9875).
+        TheNthBranchRuns(it)
+}
+
+rule IfcaseUsesTheElseForAnOutOfRangeValue {
+    when: ConditionalEvaluated(it, ifcase, n)
+
+    requires:
+        NoCaseHasTheValue(it)
+
+    ensures:
+        -- A value past the last case, and every negative value, run the
+        -- \else branch: \ifcase2 a\or b\else c\fi and
+        -- \ifcase-1 a\or b\else c\fi are both c.
+        TheElseBranchRuns(it)
+}
+
+rule IfcaseWithNoMatchingCaseAndNoElseRunsNothing {
+    when: ConditionalEvaluated(it, ifcase, n)
+
+    requires:
+        NoCaseHasTheValue(it)
+        ThereIsNoElse(it)
+
+    ensures:
+        -- \ifcase1 a\fi runs nothing and ends at the \fi.
+        NoBranchRuns(it)
+}
+
+rule IfcaseSkipsNestedConditionals {
+    when: ConditionalEvaluated(it, ifcase, n)
+
+    requires:
+        ACaseContainsAConditional(it)
+
+    ensures:
+        -- The nested \ifcase is skipped whole, so its \or and \fi do not
+        -- count: \ifcase1 \ifcase0 x\or y\fi\or b\fi is b.
+        TheNestedConditionalIsSkippedWhole(it)
+}
+
+rule IfcaseScansAnInteger {
+    when: ConditionalEvaluated(it, ifcase, n)
+
+    requires:
+        TheOperandIsAnInternalQuantity(it)
+
+    ensures:
+        -- \count0=2 then \ifcase\count0 a\or b\or c\fi is c.
+        n = TheValueOfTheInternal(it)
+}
+rule IfnumComparesNumbers {
+    when: ConditionalEvaluated(it, ifnum, a, rel, b)
+
+    requires:
+        rel = "<" or rel = ">" or rel = "="
+
+    ensures:
+        -- The comparison is on the scanned integers, not on their spelling.
+        BranchTaken(it) = Compare(it, a, rel, b)
+}
+
+rule IfnumReadsItsRelationWithExpansion {
+    when: ConditionalEvaluated(it, ifnum, a, rel, b)
+
+    requires:
+        TheRelationIsNotTheNextToken(it)
+
+    ensures:
+        -- The relation is read with get_x_token after skipping spaces and
+        -- \relax (tex.web:9870), not with get_token.  An \ifcase opened in
+        -- the first operand leaves its \fi in the input, and only expanding
+        -- gets past it: \ifnum\ifcase1 \iffoo1\else0 \fi \or7 \fi>0 is
+        -- true, and pdftex reads the 7 as the first operand.
+        rel = TheRelationAfterExpansion(it)
+}
+
+rule NestedConditionalsAreSkippedCorrectly {
+    when: BranchSkipped(it)
+
+    requires:
+        AConditionalOpensInsideTheSkippedText(it)
+
+    ensures:
+        -- The inner \if...\fi pair is skipped as a unit, so the \else
+        -- that ends the outer false branch is the one that is honoured.
+        it.conditional_depth = DepthAtEntry(it) + 1
+}
+
+rule AConditionalKeepsItsPlace {
+    when: ConditionalEvaluated(it, kind, n)
+
+    requires:
+        TheOperandScanOpensAConditional(it)
+
+    ensures:
+        -- Scanning the operands of \if, \ifcat, \ifnum, \ifdim, \ifodd
+        -- and \ifcase expands macros, and a macro can begin a conditional
+        -- of its own: \def\a{\iftrue}\ifnum\a1=1 y\else n\fi is y, as
+        -- it is in TeX.  The value is recorded on the entry this conditional
+        -- pushed, not on the top of the stack.  The conditional the scan
+        -- opened stays above it and its own \fi closes it (tex.web:9731), so
+        -- in the example one conditional is still open at the end -- pdftex
+        -- 1.40.28 prints "(\end occurred when \ifnum on line 2 was
+        -- incomplete)" -- and the next \fi lands on the entry it belongs to.
+        BranchTaken(it) = TheOperandsCompareAsAsked(it)
+        it.conditional_depth = DepthAtEntry(it) + 1
+}
+
+rule ADelimiterMetTwiceIsNotARepeat {
+    when: ConditionalDelimiterRead(it, delimiter)
+
+    requires:
+        AnEarlierDelimiterWasPutBack(it)
+
+    ensures:
+        -- insert_relax puts a \relax in front of a delimiter that arrives
+        -- while the condition is still being scanned, and the scanner reads
+        -- the delimiter again once the condition is recorded.  That second
+        -- read is the ordinary one: a record left over from an earlier
+        -- delimiter at the same depth must not turn it into a repeat, or
+        -- every later \else of that shape is dropped and the run reports
+        -- "Unbalanced conditional" (tex.web:9898).
+        TheDelimiterIsHandledAsUsual(it)
+}
+
+rule ElseSelectsTheOtherBranch {
+    when: ElseExecuted(it)
+
+    requires:
+        TheBranchJustEndedWasTaken(it)
+
+    ensures:
+        -- \else after a taken branch skips to \fi; after a skipped branch
+        -- it starts executing.
+        BranchTaken(it) = not TheBranchJustEndedWasTaken(it)
+}
+
+rule ALetOfAPrimitiveCopiesItsBehaviour {
+    when: LetExecuted(it, cs, target)
+
+    requires:
+        TheTargetHadAPrimitiveMeaning(it)
+
+    ensures:
+        -- Every primitive is a value in the eqtb (primitive, tex.web:12480),
+        -- so \let\c=\count gives \c the behaviour of \count, and \ifx can
+        -- see that the two mean the same thing.
+        MeaningOf(it, cs) = MeaningOf(it, target)
+        Executed(it, cs) = Executed(it, target)
+}
+
+rule IfdefinedTestsWhetherAControlSequenceHasAMeaning {
+    when: IfdefinedIsExecuted(it)
+
+    ensures:
+        -- The next token is read unexpanded, so a macro in front of it is not
+        -- called: a defined control sequence is true and an undefined one is
+        -- false, and a character is always defined (e-TeX).
+        TheBranchFollowsTheMeaning(it)
+}
+
+rule IfcsnameBuildsTheNameAndOnlyTestsIt {
+    when: IfcsnameIsExecuted(it)
+
+    ensures:
+        -- The characters up to \endcsname are expanded and interned the way
+        -- \csname interns them, and the answer is whether the name already
+        -- had a meaning -- the test does not give it one (e-TeX).
+        TheNameIsTestedWithoutBeingDefined(it)
+}
+
+rule UnlessInvertsTheNextConditional {
+    when: UnlessIsExecuted(it)
+
+    ensures:
+        -- \unless reads the next token itself and marks that conditional, so
+        -- \unless\ifx\a\b is \ifx\a\b with the branches swapped (e-TeX).
+        -- Marking "the next conditional" instead would let a conditional
+        -- expanded while the operands are scanned take the mark.
+        TheBranchesAreSwapped(it)
+}
+
+rule IgnorespacesSkipsSpaceTokens {
+    when: IgnorespacesIsExecuted(it)
+
+    ensures:
+        -- `repeat get_x_token until cur_cmd<>spacer` (tex.web:20384): the
+        -- space tokens after the command are consumed, macros among them are
+        -- expanded as the look goes, and the first token that is not a space
+        -- is executed in its place.
+        TheSpaceTokensAfterItAreGone(it)
+        TheFirstTokenThatIsNotASpaceIsExecuted(it)
+}
+
+rule JobnameIsTheNameOfTheRun {
+    when: JobnameIsExpanded(it)
+
+    ensures:
+        -- `\jobname` is a `convert` (tex.web:9273): the name of the run,
+        -- character by character, spaces as spaces and everything else as
+        -- category 12.  TeX falls back to `texput` when no name was given
+        -- (tex.web:10319).
+        TheCharactersOfTheJobNameArePutBack(it)
+}
+
+rule UnskipRemovesTheTailGlue {
+    when: UnskipIsExecuted(it)
+
+    ensures:
+        -- `remove_item(glue_node)` (tex.web:21250): the tail of the current
+        -- list goes when it is glue, and the list is unchanged otherwise.
+        TheTailGlueIsGone(it)
+        -- `\lastskip` and `\lastkern` describe the new tail.
+        TheLastSkipAndLastKernDescribeTheTail(it)
+}
+
+rule LastPenaltyIsTheTailsPenalty {
+    when: LastPenaltyIsRead(it)
+
+    ensures:
+        -- The third `last_item` (tex.web:8543): the value of the penalty
+        -- node at the tail, or zero when the tail is something else.  It is
+        -- read together with \lastkern and \lastskip, because all three
+        -- describe the same node.
+        TheTailPenaltyIsReported(it)
+}
+
+rule AnItalicCorrectionFollowsItsCharacter {
+    when: ItalicCorrectionIsWritten(it, ch)
+
+    ensures:
+        -- it_shift (tex.web:13474): a kern as wide as the italic correction
+        -- of the character that was set last, when the font gives it a
+        -- positive one.  LaTeX writes it as \@@italiccorr after an italic
+        -- font ends.
+        TheItalicCorrectionBecomesAKern(it, ch)
+}
+
+rule CurrentGroupTypeNamesTheOpenGroup {
+    when: CurrentGroupTypeIsRead(it)
+
+    ensures:
+        -- e-TeX's \currentgrouptype (etex.ch:4745): the kind of the
+        -- innermost open group in e-TeX's numbering, and zero at the top
+        -- level.  LaTeX reads it to decide whether \aftergroup can carry
+        -- \@endpe out of an environment, so a wrong answer changes where a
+        -- list's paragraph ends.
+        TheInnermostGroupIsReported(it)
+}
+
+rule AnUndefinedNameIsReported {
+    when: AnUndefinedNameIsRead(it, cs)
+
+    ensures:
+        -- An undefined name is TeX's "Undefined control sequence": the run
+        -- reports it and goes on with the next token (tex.web:22915), so a
+        -- document with a typo still reaches its end.  A primitive the engine
+        -- does not implement cannot reach this rule: the primitive enum is
+        -- exhaustive, so a missing arm is a compile error, not a run-time
+        -- surprise.
+        TheNameIsReported(it)
+        TheRunContinues(it)
+}
+
+rule AnUnboundaryKeepsTheNextToken {
+    when: NoBoundarySeen(it)
+
+    ensures:
+        -- hmode+no_boundary reads one token and reprocesses it (tex.web:20047).
+        -- What it sets is a cancellation of the font's left boundary
+        -- ligature; Prelum reads no boundary character out of the TFM header,
+        -- so no font declares one and the only observable effect is that the
+        -- token survives.
+        TheNextTokenIsStillExecuted(it)
+}
+
+rule CharacterTokenIsRecorded {
+    when: TokenRead(it, tok)
+
+    requires:
+        tok is not a primitive
+        tok is not a group delimiter
+
+    ensures:
+        -- What the loop does with ordinary tokens is record them, in order.
+        -- Boxes will replace this with mode-dependent dispatch; until then the
+        -- recorded stream is what the tests compare.
+        it.token_count = it.token_count + 1
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- P1. Groups.  The loop opens a group on a begin-group *token* and closes one
+--     on an end-group token — a catcode, not the characters { and }.  A close
+--     with no matching open is an error and is reported, not ignored.
+--
+-- P2. \relax, \immediate and \par.  The first two do nothing.  \par
+--     also does nothing observable, because no paragraph builder exists yet;
+--     the token is not recorded, so it does not appear in the stream.
+--
+-- P3. \badness.  It is an integer parameter, not a register: it lives in the
+--     eqtb's int_par region, so a group restores it, and it starts at zero --
+--     its value in iniTeX, and the one that lets trip.tex line 20 evaluate
+--     before any paragraph exists.  Nothing assigns it yet except the document
+--     itself; the paragraph builder will be what writes it.
+--
+--     It is a last_item, though, not a place: TeX reads it as a value and
+--     forbids it as a command in every mode (tex.web:8446, 20430).  So a
+--     bare \badness reports that it cannot be used in the current mode and
+--     reads nothing, which is why the \clubpenalty after it on trip.tex
+--     line 62 still sets \clubpenalty.  Treating it as an assignment would
+--     swallow the next token's value instead.
+--
+-- P4. The recorded stream.  Non-primitive character tokens and control
+--     sequences that are not primitives are appended to a list.  This list is
+--     a test fixture, not part of the engine: it is the smallest observable
+--     effect a token can have before modes exist.

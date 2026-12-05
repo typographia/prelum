@@ -1,0 +1,91 @@
+-- allium: 3
+-- Prelum L3 — explicit spacing: `\mskip`, `\mkern`, `\kern`, `\nonscript`.
+--
+-- Reference: `math_glue` and `mu_mult` (tex.web:14098, tex.web:14091), the
+-- conversion of mu glue to ordinary glue (tex.web:14102), and the
+-- `\nonscript` node (tex.web:14391).
+--
+-- These are items of the math list, not atoms: they take no part in the
+-- class spacing table, but `\nonscript` can suppress the glue or kern that
+-- follows it.  The spacing commands `\,` and `\quad` are the same items
+-- written more briefly; the table's conditional digits are `\nonscript`
+-- followed by a mu skip (tex.web:15043).
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule AMuSkipIsConvertedAtTheCurrentSize {
+    when: AMuSkipIsSet(it, glue, style)
+
+    ensures:
+        -- `math_glue` multiplies the width by one math unit at the current
+        -- size, which is the symbol font's quad divided by 18 and truncated.
+        TheWidthIsInScaledPoints(it)
+}
+
+rule AMuKernIsConvertedAtTheCurrentSize {
+    when: AMuKernIsSet(it, kern, style)
+
+    ensures:
+        -- `\mkern` becomes a kern node of the same mu value, converted by
+        -- `mu_mult` (tex.web:14124).
+        TheKernIsInScaledPoints(it)
+}
+
+rule AKernIsInPoints {
+    when: AKernIsSet(it, kern, style)
+
+    ensures:
+        -- `\kern` is an absolute dimension, already in scaled points: no
+        -- math unit is applied to it.
+        TheKernKeepsItsPoints(it)
+}
+
+rule AMuSkipKeepsItsStretchAndShrink {
+    when: AMuSkipIsSet(it, glue, style)
+
+    ensures:
+        -- The finite `plus` and `minus` components are converted by the
+        -- same multiplication as the width, and their order stays normal.
+        TheGlueKeepsItsComponents(it)
+}
+
+rule ANonscriptDropsTheFollowingGlueInScripts {
+    when: ANonScriptIsSet(it, item, style)
+
+    requires:
+        TheStyleIsScriptOrSmaller(style)
+
+    ensures:
+        -- In script and script_script style the glue or kern immediately
+        -- after `\nonscript` is dropped; in text style it stays
+        -- (tex.web:14405).
+        TheFollowingNodeIsGone(it)
+}
+
+rule ExplicitSpacingIsReadAsAnItem {
+    when: ExplicitSpacingIsRead(it, command)
+
+    ensures:
+        -- Each command reads its dimension and becomes one item of the
+        -- list; `mu` is only a valid unit for `\mskip` and `\mkern`.
+        TheCommandBecomesOneItem(it)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- P1. The units.  A mu dimension is stored in "mu-scaled" units where
+--     65536 is one mu; converting it is `mu_mult`, which keeps the whole
+--     and fractional parts apart so WEB can stay in 32 bits.  A decimal
+--     mu value is rounded to the nearest mu-scaled unit.
+--
+-- P2. The order.  Only finite stretch and shrink are read: `fil`, `fill`
+--     and `filll` need a glue order this slice does not model, and a
+--     `\mskip` with one of them is an error rather than a wrong box.
+--
+-- P3. The suppression.  `\nonscript` itself is a zero-width node.  It
+--     affects only the glue or kern node directly after it, and only when
+--     the current size is script or script_script.

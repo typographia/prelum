@@ -1,0 +1,167 @@
+-- allium: 3
+-- Prelum L3 — fractions: `\over`, `\atop`, `\above` and `\frac`.
+--
+-- Reference: `make_fraction` (tex.web:14583), the equal-width halves
+-- (tex.web:14600), the two clearance rules (tex.web:14617, tex.web:14630),
+-- the vlist it builds (tex.web:14640) and the `\over` family of primitives
+-- (tex.web:22226).
+--
+-- A fraction is a nucleus: two math lists, a line, and the shifts that keep
+-- the halves off the axis.  It is set as one vlist, so it takes part in the
+-- spacing table as a single inner atom.
+--
+-- Not modelled: nothing of the fraction itself; `\genfrac`'s style argument
+-- is read as a digit, not as an arbitrary sequence of style commands.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule AFractionIsSetInTheNumAndDenomStyles {
+    when: AFractionIsSet(it, fraction, style)
+
+    ensures:
+        -- The numerator is set at num_style and the denominator at
+        -- denom_style, which are the text style in display style and a
+        -- script style everywhere else (tex.web:14601).
+        TheNumeratorIsSetInTheNumStyle(it, fraction, style)
+        TheDenominatorIsSetInTheDenomStyle(it, fraction, style)
+}
+
+rule TheHalvesAreMadeEquallyWide {
+    when: AFractionIsSet(it, fraction, style)
+
+    ensures:
+        -- The narrower half is reboxed to the width of the wider one, so
+        -- the line spans both (tex.web:14604).
+        BothHalvesHaveTheWiderWidth(it)
+}
+
+rule AFractionWithALineClearsIt {
+    when: AFractionHasALine(it, fraction)
+
+    ensures:
+        -- Each half stays clear of the line by one thickness in text style
+        -- and three in display style, measured from half a thickness on
+        -- either side of the axis (tex.web:14630).
+        TheNumeratorClearsTheLine(it)
+        TheDenominatorClearsTheLine(it)
+}
+
+rule AFractionWithoutALineClearsItsHalves {
+    when: AFractionHasNoLine(it, fraction)
+
+    ensures:
+        -- `\atop` has no line, so the halves must clear each other by seven
+        -- rule thicknesses in display style and three otherwise; the extra
+        -- room is split evenly between them (tex.web:14617).
+        TheHalvesClearEachOther(it)
+}
+
+rule TheFractionBoxHasTheShiftedHeight {
+    when: AFractionIsSet(it, fraction, style)
+
+    ensures:
+        -- The vlist's height is the numerator's shift plus its height, and
+        -- its depth is the denominator's shift plus its depth; vpack's own
+        -- numbers are discarded (tex.web:14642).
+        TheBoxIsAsTallAsTheShiftsMakeIt(it)
+}
+
+rule ABarTakesTheListSoFar {
+    when: ABarIsRead(it, bar)
+
+    ensures:
+        -- `\over` and the other two are infix: everything before them in
+        -- the group is the numerator, everything after it is the
+        -- denominator (tex.web:22226).
+        TheListSoFarIsTheNumerator(it)
+        TheRestOfTheGroupIsTheDenominator(it)
+}
+
+rule AFractionCommandReadsTwoFields {
+    when: AFractionCommandIsRead(it, command)
+
+    ensures:
+        -- `\frac{a}{b}` is LaTeX's `{\begingroup a\endgroup\over b}`: two
+        -- fields and a default bar, wrapped in a group so that the inner
+        -- atom is what the spacing table sees.
+        TheTwoFieldsBecomeTheHalves(it)
+}
+
+rule AnAboveReadsItsThickness {
+    when: AnAboveIsRead(it, command)
+
+    ensures:
+        -- `\above` reads a dimension and uses it as the thickness of the
+        -- line, in place of the default rule thickness (tex.web:14600).
+        TheBarHasTheWrittenThickness(it)
+}
+
+rule AFractionCanHaveDelimiters {
+    when: AFractionIsSet(it, fraction, style)
+
+    ensures:
+        -- The vlist is boxed between two delimiters, always: `\over` has
+        -- null ones, `\binom` has parentheses, and the `*withdelims` forms
+        -- name their own (tex.web:14656).
+        TheDelimitersStandBesideTheHalves(it)
+}
+
+rule ANullDelimiterLeavesItsSpace {
+    when: AFractionIsSet(it, fraction, style)
+
+    ensures:
+        -- A null delimiter is a box as wide as `\nulldelimiterspace` with
+        -- nothing in it, so a plain `\over` is that much wider on each side
+        -- than its halves (tex.web:13917).
+        TheNullDelimiterIsAsWideAsItsSpace(it)
+}
+
+rule TheDelimitersAreSizedByTheStyle {
+    when: AFractionIsSet(it, fraction, style)
+
+    ensures:
+        -- In display style the delimiters are asked for `delim1` and in the
+        -- other styles for `delim2`, both font parameters of the extension
+        -- font (tex.web:14657).
+        TheDelimitersFollowTheStyle(it)
+}
+
+rule AChooseIsAnAtopWithParentheses {
+    when: ABarIsRead(it, bar)
+
+    ensures:
+        -- `\choose` is `\atopwithdelims()`: no line, and the two
+        -- parentheses as delimiters.
+        TheBarHasParentheses(it)
+}
+
+rule AGenfracReadsItsSixFields {
+    when: AGenfracIsRead(it, command)
+
+    ensures:
+        -- `\genfrac` takes four braced fields before its two halves: the
+        -- delimiters, the thickness and the style, each of which may be
+        -- empty for the default.
+        TheSixFieldsBecomeTheFraction(it)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- P1. The dimension.  `\above` accepts a number with an optional fraction
+--     and one of TeX's units -- pt, pc, in, bp, cm, mm, dd, cc, sp -- and
+--     the value is rounded to the nearest scaled point.  `em` and `ex`
+--     need a font, which the parser does not have, so they are an error.
+--
+-- P2. Display style.  The shifts are num1/denom1 in display style and
+--     num2 (num3 without a line) and denom2 otherwise; the axis is the
+--     symbol font's axis height, which is also what centers a fraction on
+--     the line of a relation.
+--
+-- P3. The class.  A fraction made by `\over` is an inner atom, as in TeX.
+--     `\frac` is an ordinary atom holding a group with an inner fraction,
+--     because that is what LaTeX's definition makes, and the two differ in
+--     the spacing table.

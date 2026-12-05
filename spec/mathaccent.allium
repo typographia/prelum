@@ -1,0 +1,89 @@
+-- allium: 3
+-- Prelum L3 — `\mathaccent`: `\hat`, `\bar`, `\vec` and the rest.
+--
+-- Reference: `make_math_accent` (tex.web:14498), the larger variant
+-- (tex.web:14534), the skew (tex.web:14544) and plain TeX's accent
+-- definitions (plain.tex:939).
+--
+-- An accent is one character set over its body.  The character box keeps no
+-- width: it is centered by a shift, and the body keeps its own width, so
+-- `\hat{abc}` is exactly as wide as `abc`.  The body is set in the cramped
+-- style, a small `delta` below the accent.
+--
+-- Not modelled: `\skewchar` as an interpreter primitive; the caller sets it
+-- through `Families::set_skew` or its own `MathFonts` implementation.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule AnAccentIsCenteredOverItsBody {
+    when: AnAccentIsSet(it, atom, style)
+
+    ensures:
+        -- The accent box is shifted by half the body's width less its own,
+        -- its width is then set to zero, and the vlist takes the body's
+        -- width (tex.web:14520).
+        TheAccentIsShiftedOverTheBody(it)
+}
+
+rule AWiderAccentIsUsedWhenTheFontHasOne {
+    when: AnAccentIsSet(it, atom, style)
+
+    requires:
+        TheVariantIsNotWiderThanTheBody(it)
+
+    ensures:
+        -- A list tag names a wider accent; it is taken while it is no wider
+        -- than the body, so `\widehat` grows with its argument
+        -- (tex.web:14534).
+        TheWiderGlyphIsUsed(it)
+}
+
+rule TheAccentIsSkewedByTheSkewCharacter {
+    when: AnAccentIsSet(it, atom, style)
+
+    ensures:
+        -- When the body's font has a skew character, the kern the program
+        -- gives between the body character and that character moves the
+        -- accent right, which is how an accent follows an italic letter
+        -- (tex.web:14544).
+        TheAccentIsShiftedByTheKern(it)
+}
+
+rule AnAccentTakesTheScriptsOfABareCharacter {
+    when: AnAccentIsSet(it, atom, style)
+
+    ensures:
+        -- A body that is one bare character and carries scripts is set as
+        -- one box with those scripts, so the accent clears them; a body
+        -- that is a group keeps its scripts outside (tex.web:14568).
+        TheScriptsAreSetInTheBox(it)
+}
+
+rule AnAccentIsReadAsANucleus {
+    when: AnAccentIsRead(it, command)
+
+    ensures:
+        -- The accent command reads one field and makes an ordinary atom;
+        -- `\hat x` takes a character and `\hat{x}` a group, which is the
+        -- difference the scripts depend on.
+        TheBodyBecomesTheNucleus(it)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- P1. The delta.  The accent sits a distance below the top of the body
+--     equal to the smaller of the body's height and the accent font's
+--     x-height; the kern between the two is its negative.  If the body was
+--     widened by its scripts, the difference is added to delta as well.
+--
+-- P2. The height.  If vpack's height is less than the body's, a kern is put
+--     in front of the accent to make the box as tall as the body, so an
+--     accent never lowers a tall body.
+--
+-- P3. The missing accent.  A font without the accent character leaves the
+--     body as it is, without the accent and without consuming its scripts,
+--     as `make_math_accent` does when `char_exists` is false.

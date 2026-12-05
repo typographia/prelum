@@ -1,0 +1,209 @@
+-- allium: 3
+-- Prelum L1 — glue registers.
+--
+-- Reference: scan_glue (tex.web:9074), @<Create a new glue specification whose
+-- width is |cur_val|; scan for its stretch and shrink components@>
+-- (tex.web:9106), scan_dimen (tex.web:8843), @<Scan for fil units@>
+-- (tex.web:8930), @<Convert cur_val to a lower level@> (tex.web:8586),
+-- print_glue (tex.web:2293) and the \skip / \skipdef primitives in
+-- prefixed_command.
+--
+-- Why it exists: glue is the first value with three components and an order of
+-- infinity.  A dimension is one number; glue is a width, a stretch and a
+-- shrink, where the last two may be fil, fill or filll.  trip.tex line 32 is
+-- the reason the scanner has to be able to run a conditional in the middle of
+-- the fil keyword: \skip200 = 10pt plUs5fil\ifdim\hsize<\hsize\fi lllminus 0
+-- fill has to see the lll after the \fi, which turns 5fil into 5filll.
+--
+-- The value is printed by print_glue, which is what \the and \showthe show:
+-- the width always, plus and minus only when the component is non-zero, with
+-- pt for order 0 and fil/fill/filll for the higher orders.
+--
+-- Not modelled here, and specified in prose instead:
+--   * \advance, \multiply and \divide, which are in spec/arithmetic.allium;
+--   * the glue parameters (\parskip, \baselineskip, ...), which are assigned
+--     without a register number and are only read by the paragraph builder;
+--   * \muskip and the mu unit, which need math.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule GlueAssignmentTakesEffect {
+    when: GlueAssigned(it, i, g)
+
+    requires:
+        true
+
+    ensures:
+        -- \skip0=10pt plus 2pt minus 3pt stores all three components, and
+        -- \showthe\skip0 prints them: "> 10.0pt plus 2.0pt minus 3.0pt.".
+        GlueValue(it, i) = g
+}
+
+rule GlueAssignmentIsLocal {
+    when: GroupEnded(it)
+
+    requires:
+        AGlueWasAssignedInThisGroup(it, i)
+
+    ensures:
+        -- The glue is on the save stack like every other assignment, so a
+        -- group restores the old specification, not just the width.
+        GlueValue(it, i) = GlueValueBeforeTheGroup(it, i)
+}
+
+rule SkipDefAliasesARegister {
+    when: SkipDefined(it, cs, i)
+
+    requires:
+        true
+
+    ensures:
+        -- \skipdef\s=3 makes \s mean \skip3, and \show\s prints \skip3.
+        MeaningOf(it, cs) = skip_register(i)
+}
+
+rule GlueRegisterCopiesAnother {
+    when: GlueAssigned(it, i, g)
+
+    requires:
+        TheValueWasAGlueRegister(it, j)
+
+    ensures:
+        -- \skip1=\skip0 copies the whole specification; a later change to
+        -- \skip0 does not reach \skip1.
+        GlueValue(it, i) = GlueValue(it, j)
+}
+
+rule ASignNegatesAllThreeComponents {
+    when: GlueAssigned(it, i, g)
+
+    requires:
+        TheValueWasANegatedGlueRegister(it, j)
+
+    ensures:
+        -- -\skip1 negates width, stretch and shrink together, so
+        -- \skip0=-\skip1 of 10pt plus 2pt minus 3pt is
+        -- -10.0pt plus -2.0pt minus -3.0pt.
+        GlueValue(it, i) = NegatedGlueValue(it, j)
+}
+
+rule ZeroComponentsAreNotPrinted {
+    when: GluePrinted(it, g)
+
+    requires:
+        AComponentIsZero(it)
+
+    ensures:
+        -- print_glue (tex.web:2293) prints " plus " and " minus " only when
+        -- the component is non-zero: \skip0=1pt prints "1.0pt" alone.
+        TheZeroComponentIsOmitted(it)
+}
+
+rule InfiniteOrdersArePrinted {
+    when: GluePrinted(it, g)
+
+    requires:
+        TheStretchOrShrinkIsInfinite(it)
+
+    ensures:
+        -- Order 0 prints pt, order 1 fil, order 2 fill, order 3 filll.
+        TheComponentPrintsWithItsOrder(it)
+}
+
+rule AFourthLIsClamped {
+    when: GlueAssigned(it, i, g)
+
+    requires:
+        TheUnitWasFilllWithAnExtraL(it)
+
+    ensures:
+        -- @<Scan for fil units@> (tex.web:8930) stops at filll: a fourth l is
+        -- reported and the order stays 3, so 1fillll is 1.0filll.
+        Reported(it, "Illegal unit of measure (replaced by filll)")
+        TheOrderIsThree(it)
+}
+
+rule TheWidthMayNotBeInfinite {
+    when: GlueAssigned(it, i, g)
+
+    requires:
+        TheWidthWasWrittenWithAnInfiniteUnit(it)
+
+    ensures:
+        -- Only stretch and shrink may be fil: the width is scanned with
+        -- inf=false, so \skip0=1fil reports "Illegal unit of measure (pt
+        -- inserted)" and uses 1pt.  The letters stay in the input, as they do
+        -- in TeX, because scan_keyword puts them back.
+        Reported(it, "Illegal unit of measure")
+        TheWidthIsOnePoint(it)
+}
+
+rule TheStretchOfAGlueIsItsStretch {
+    when: AGlueStretchIsRead(it)
+
+    ensures:
+        -- \gluestretch, \glueshrink, \gluestretchorder and
+        -- \glueshrinkorder read a whole glue specification with
+        -- scan_normal_glue and answer with one of its four parts
+        -- (pdftex.web:39333).  The orders are 0 for normal, 1 for fil,
+        -- 2 for fill and 3 for filll.
+        TheValueIsTheGluePartAskedFor(it)
+}
+
+rule AGlueRegisterIsItsWidthBelowTheGlueLevel {
+    when: InternalQuantityScanned(it, level)
+
+    requires:
+        TheValueWasAGlueRegister(j)
+        level < glue_level
+
+    ensures:
+        -- @<Convert cur_val to a lower level@> (tex.web:8586): glue becomes
+        -- its width at the dimension level and the scaled value at the
+        -- integer level.  \dimen0=\skip0 is the width, and \count0=\skip0
+        -- with \skip0=10pt is 655360, not 10.
+        TheValueIsTheWidthOf(it, j)
+}
+
+rule AnIntegerIsReadAsUnitsOfGlue {
+    when: GlueAssigned(it, i, g)
+
+    requires:
+        TheWidthWasAnInteger(it)
+
+    ensures:
+        -- An integer is a number of units, so it still needs one: \skip0=
+        -- \count1 with \count1=2 reports "Illegal unit of measure (pt
+        -- inserted)" and means 2pt, exactly as \dimen0=\count1 does.
+        Reported(it, "Illegal unit of measure")
+        TheWidthIsTwoPoints(it)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- G1. The register file.  TeX keeps 256 glue specifications at
+--     glue_base..glue_base+255 (tex.web:4742).  A \skipdef alias stores the
+--     index, so \skipdef\a=3 and \skipdef\b=3 name one register.
+--
+-- G2. \global.  A global glue assignment writes through the save stack, the
+--     same way a global count assignment does (spec/registers.allium, rule
+--     GlobalCountSurvivesTheGroup).  trip.tex does not need it for glue, so it
+--     is stated here rather than tested separately.
+--
+-- G3. Reference counting.  TeX shares one glue specification between registers
+--     that hold the same value (add_glue_ref, tex.web:2282).  Here the value is
+--     copied.  The difference is invisible through the language, because every
+--     operation on a register replaces the whole specification.
+--
+-- G4. The trailing space.  scan_dimen looks for the space that ends a unit with
+--     get_x_token (tex.web:8864), so the token after 1pt is expanded while the
+--     assignment is still being scanned: \skip0=1pt\the\skip0 inserts nothing
+--     because \the runs before the value lands.  That behaviour is shared with
+--     dimensions and specified in spec/registers.allium.
+--
+-- G5. \skip in a box.  trip.tex line 33 puts \skip200 into a \vskip; that is
+--     the vertical list builder, L2, and not part of this rule.

@@ -1,0 +1,190 @@
+-- allium: 3
+-- Prelum L1 — arithmetic on registers.
+--
+-- Reference: do_register_command (tex.web:23076), @<Compute the register
+-- location |l| and its type |p|@> (tex.web:23108), @<Compute result of
+-- |register| or |advance|@> (tex.web:23127), @<Compute the sum of two glue
+-- specs@> (tex.web:23140), @<Compute result of |multiply| or |divide|@>
+-- (tex.web:23160), mult_and_add (tex.web:2260) and x_over_n (tex.web:2276).
+--
+-- Why it exists: until now a register could only be assigned a scanned value.
+-- \advance, \multiply and \divide change a register in place, which is what
+-- trip.tex needs from line 35 on: \advance\shkip by \skip200, then \divide by
+-- \count33 and \multiply by \count33, which is how it reaches -6pt plus
+-- 3filll minus 9fil.
+--
+-- The three commands share one scanner.  The register is named by a control
+-- sequence -- the primitive (\count5, \dimen3, \skip200) or an alias made by
+-- \countdef and friends -- and "by" is optional.  Anything else after the
+-- command is "You can't use ... after \advance", and nothing changes.
+--
+-- Not modelled here, and specified in prose instead:
+--   * \advance on the glue and integer parameters (\parskip, \baselineskip,
+--     \spacefactor, ...), which are not registers and need the parameter
+--     tables;
+--   * \muskip arithmetic, which needs the mu unit;
+--   * \multiply and \divide of a glue by a non-integer, which TeX does not
+--     have: the operand of both is scanned with scan_int.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule AdvanceAddsToARegister {
+    when: RegisterAdvanced(it, i, v)
+
+    requires:
+        true
+
+    ensures:
+        -- \advance\count0 by 5 adds; the register is the left operand.
+        RegisterValue(it, i) = RegisterValueBefore(it, i) + v
+}
+
+rule AdvanceIsLocal {
+    when: GroupEnded(it)
+
+    requires:
+        ARegisterWasAdvancedInThisGroup(it, i)
+
+    ensures:
+        -- The result goes through the save stack like a plain assignment, so
+        -- a group restores the value from before the advance.
+        RegisterValue(it, i) = RegisterValueBeforeTheGroup(it, i)
+}
+
+rule ByIsOptional {
+    when: RegisterAdvanced(it, i, v)
+
+    requires:
+        TheByWasOmitted(it)
+
+    ensures:
+        -- scan_keyword("by") (tex.web:23082) is not required: \advance\count0
+        -- 5 means the same as \advance\count0 by 5.
+        RegisterValue(it, i) = RegisterValueBefore(it, i) + v
+}
+
+rule MultiplyScalesARegister {
+    when: RegisterMultiplied(it, i, n)
+
+    requires:
+        true
+
+    ensures:
+        -- \multiply multiplies the register by an integer, and the sign of
+        -- the integer applies: 500 multiplied by -100 is -50000, and 5
+        -- multiplied by -100 is -500.
+        RegisterValue(it, i) = RegisterValueBefore(it, i) * n
+}
+
+rule DivideTruncatesTowardZero {
+    when: RegisterDivided(it, i, n)
+
+    requires:
+        TheDivisionIsNotExact(it)
+
+    ensures:
+        -- x_over_n (tex.web:2276) truncates toward zero: -7 divided by 2 is
+        -- -3, not -4, and 7 divided by 2 is 3.
+        RegisterValue(it, i) = TruncatedQuotient(it)
+}
+
+rule DivideByZeroIsReported {
+    when: RegisterDivided(it, i, n)
+
+    requires:
+        n = 0
+
+    ensures:
+        -- "Arithmetic overflow" (tex.web:23095), and the register keeps its
+        -- old value.
+        Reported(it, "Arithmetic overflow")
+        RegisterValue(it, i) = RegisterValueBefore(it, i)
+}
+
+rule OverflowIsReported {
+    when: RegisterMultiplied(it, i, n)
+
+    requires:
+        TheProductDoesNotFitIn32Bits(it)
+
+    ensures:
+        -- mult_and_add (tex.web:2260) sets arith_error instead of wrapping,
+        -- so the register is unchanged.
+        Reported(it, "Arithmetic overflow")
+        RegisterValue(it, i) = RegisterValueBefore(it, i)
+}
+
+rule GlueAdvanceUsesTheHigherOrder {
+    when: GlueAdvanced(it, i, g)
+
+    requires:
+        TheOrdersDiffer(it)
+
+    ensures:
+        -- @<Compute the sum of two glue specs@> (tex.web:23140): equal orders
+        -- add, a higher order wins and replaces the lower one, and a zero
+        -- component has no order at all.  So 2fil plus 4fill is 4fill, and
+        -- the widths add.
+        GlueValue(it, i) = TheSumOfTheSpecs(it)
+}
+
+rule GlueMultiplyScalesEveryComponent {
+    when: GlueMultiplied(it, i, n)
+
+    requires:
+        TheComponentIsNonZero(it)
+
+    ensures:
+        -- The order is not touched: 1pt plus 2fil minus 3fill multiplied by
+        -- -2 is -2pt plus -4fil minus -6fill.
+        GlueValue(it, i) = TheScaledSpec(it)
+}
+
+rule AZeroGlueIsPrintedWithoutOrders {
+    when: GlueMultiplied(it, i, n)
+
+    requires:
+        n = 0
+
+    ensures:
+        -- trap_zero_glue (tex.web:23099) replaces an all-zero specification
+        -- with zero_glue, whose orders are normal, so \showthe prints
+        -- "0.0pt" and not "0.0pt plus 0.0fil".
+        ThePrintedGlueIs(it, "0.0pt")
+}
+
+rule TheRegisterMustBeARegister {
+    when: RegisterCommandExecuted(it, command)
+
+    requires:
+        TheNextTokenIsNotARegister(it)
+
+    ensures:
+        -- "You can't use `\relax' after \advance" (tex.web:23114): the token
+        -- is consumed, nothing is scanned, and no register changes.
+        Reported(it, "You can't use")
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- A1. The operand types.  An integer register takes scan_int, a dimension
+--     register takes scan_dimen and a glue register takes scan_glue for
+--     \advance; for \multiply and \divide the operand is always scan_int,
+--     including for glue, because TeX only scales glue by an integer.
+--
+-- A2. The register is a token, not a number.  \advance\count5 reads \count
+--     and then the 5, so an alias made by \countdef works the same way:
+--     \advance\z by 3 with \countdef\z=5 advances \count5.
+--
+-- A3. \global.  A global advance writes through the save stack, so the value
+--     survives the group; trip.tex does not need it, so it is stated here
+--     rather than tested separately.
+--
+-- A4. Addition does not overflow-check.  TeX adds two scaled values with a
+--     plain + (tex.web:23130), so \advance is the one place where a value can
+--     leave the range of the register without a report.  This engine wraps,
+--     which is what the C implementation does.

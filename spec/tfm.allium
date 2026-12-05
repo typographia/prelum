@@ -1,0 +1,134 @@
+-- allium: 3
+-- Prelum L2 — TFM metrics.
+--
+-- Reference: read_font_info and its subroutines (tex.web:10940-11200), and
+-- the TFM format itself: twelve 16-bit size fields, then the header and the
+-- arrays as four-byte words.
+--
+-- Why it exists: \font was the wall that trip.tex hit on line 22, and a font
+-- is its metrics.  Every check here is one TeX makes while reading, because
+-- TeX promises that nothing it reads later has to be checked again.
+--
+-- Not modelled here, and specified in prose instead:
+--   * the "at" size and the scaled form, which belong to the font layer
+--     (T3);
+--   * virtual fonts and the map/enc files (T4);
+--   * the ligature program's meaning, which is applied when text is set
+--     (T5).
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule TheSizesDescribeTheFile {
+    when: TfmParsed(it)
+
+    requires:
+        TheLengthFieldMatchesTheArrays(it)
+
+    ensures:
+        -- lf = 6 + lh + (ec-bc+1) + nw + nh + nd + ni + nl + nk + ne + np
+        -- (tex.web:11015).  A file whose length disagrees is rejected before
+        -- anything else is read.
+        TheFileIsAccepted(it)
+}
+
+rule TheCharacterRangeIsBounded {
+    when: TfmParsed(it)
+
+    requires:
+        TheCharacterRangeIsValid(it)
+
+    ensures:
+        -- bc <= ec+1 and ec <= 255 (tex.web:11009).  bc=256, ec=255 is the
+        -- empty range and is allowed.
+        TheCharacterCodesAreInRange(it)
+}
+
+rule TheDesignSizeIsScaledToScaledPoints {
+    when: TfmParsed(it)
+
+    requires:
+        TheDesignSizeIsAtLeastOnePoint(it)
+
+    ensures:
+        -- The design size is a fix_word: 10.0pt is 655360 scaled points.  A
+        -- value below unity is rejected (tex.web:11089).
+        TheDesignSizeIsInScaledPoints(it)
+}
+
+rule AMetricIsScaledByTheDesignSize {
+    when: TfmParsed(it)
+
+    requires:
+        TheMetricIsAFixWord(it)
+
+    ensures:
+        -- font_info holds each width multiplied by the design size, so the
+        -- 0.750002em width of A is 491521sp in cmr10 (tex.web:11124).
+        TheMetricIsScaledByTheDesignSize(it)
+}
+
+rule TheParametersArePaddedToSeven {
+    when: TfmParsed(it)
+
+    requires:
+        TheFileHasFewerThanSevenParameters(it)
+
+    ensures:
+        -- TeX always has seven parameters, so a file with fewer is padded
+        -- with zeros (tex.web:11021); the slant is the first and is not
+        -- scaled by the design size.
+        TheParametersAreSeven(it)
+}
+
+rule TheLigatureProgramIsChecked {
+    when: TfmParsed(it)
+
+    requires:
+        TheLigatureIndexIsInRange(it)
+
+    ensures:
+        -- A character whose tag is lig_tag must point inside the ligature
+        -- program (tex.web:11078); an index past nl is a malformed file.
+        TheLigatureEntryIsAccepted(it)
+}
+
+rule TheFirstMetricIsZero {
+    when: TfmParsed(it)
+
+    requires:
+        TheFirstMetricIsZero(it)
+
+    ensures:
+        -- width[0], height[0], depth[0] and italic[0] are zero, so a
+        -- character with no metrics can point at them (tex.web:11142).
+        TheZeroEntryIsTheOrigin(it)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- T1. One fix_word.  A metric is a 12.20 fixed point number in design-size
+--     units; its first byte is 0 or 255, and any other value is a malformed
+--     file.  This module scales it to 16.16 scaled points at the design size
+--     and rejects the file otherwise.
+--
+-- T2. The header strings.  The coding scheme and the family are stored in the
+--     header as a length byte and that many characters, padded with zeros.
+--     TeX ignores both; the parser keeps them because a PL file and a TFM
+--     file are compared by them.
+--
+-- T3. Scaling to an "at" size.  \font\a=cmr10 at 12pt scales every metric by
+--     12/10 after the design size has been applied.  That multiplication
+--     belongs to the font layer, not to the parser, and is not modelled here.
+--
+-- T4. Virtual fonts and map files.  A VF file rewrites the glyph list and a
+--     map file chooses the outline; both are later layers, and neither is
+--     needed to read metrics.
+--
+-- T5. The ligature program.  The entries are kept as their four bytes: the
+--     first is the skip count, the second the next character, and the last
+--     two select a ligature or a kern.  Applying them is the business of the
+--     paragraph builder.

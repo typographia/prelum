@@ -1,0 +1,73 @@
+-- allium: 3
+-- Prelum L3 — LaTeX's `\big` family of fixed-size delimiters.
+--
+-- Reference: latex.ltx's `\big`/`\Big`/`\bigg`/`\Bigg`, each defined as a
+-- `\left<delim>\vbox to<height>{}\right.` inside an hbox, and `make_left_right`
+-- (tex.web:15017) for the size.  The `l`, `r` and `m` suffixes wrap the
+-- command in `\mathopen`, `\mathclose` and `\mathrel`.
+--
+-- The four heights are 8.5pt, 11.5pt, 14.5pt and 17.5pt.  Because the
+-- inner hbox starts in text style, the size does not follow the outer
+-- style: a real LaTeX run gives the same 8.5pt + 3.5pt delimiter in text,
+-- script and script_script style.  That is why this is the one place the
+-- conversion uses Style::Text regardless of the formula's style.
+--
+-- Not modelled: the `\bigl` etc. of a nucleus other than a delimiter, and
+-- the `\big` of a fraction whose height is measured rather than fixed.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule ABigDelimiterIsSizedByItsHeight {
+    when: ABigDelimiterIsSet(it, atom, style)
+
+    ensures:
+        -- The height of the empty box is fed to the `make_left_right` delta
+        -- with a depth of zero, and the null `\right.` takes no space.
+        TheHeightDecidesTheVariant(it)
+}
+
+rule ABigLOrROrMSetsTheClass {
+    when: ABigDelimiterIsRead(it, command)
+
+    ensures:
+        -- The suffix chooses the atom's class: `l` opens, `r` closes, `m`
+        -- is a relation, and the bare command is ordinary.
+        TheSuffixNamesTheClass(it)
+}
+
+rule ABigDelimiterIgnoresTheStyle {
+    when: ABigDelimiterIsSet(it, atom, style)
+
+    ensures:
+        -- Text, script and script_script style all give the same
+        -- delimiter, because the hbox starts a new text-style formula.
+        TheSameDelimiterIsUsedInEveryStyle(it)
+}
+
+rule ANullBigDelimiterIsANullBox {
+    when: ABigDelimiterIsSet(it, atom, style)
+
+    requires:
+        TheDelimiterNamesNoCharacter(it)
+
+    ensures:
+        -- `\big.` draws nothing but takes the width of
+        -- `\nulldelimiterspace`, as any null delimiter does
+        -- (tex.web:13917).
+        TheDelimiterIsANullBox(it)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- P1. The variant.  A fixed height does not mean a fixed glyph: the
+--     delimiter is still chosen by `var_delimiter`, so a font whose small
+--     parenthesis is not tall enough gives the large one, and a font with
+--     an extensible recipe builds as tall a delimiter as the height asks.
+--
+-- P2. The body.  The empty box that sizes the `\left` is kept in the
+--     result, so the atom is at least as tall as the height that was
+--     written, even when the delimiter the font supplies is shorter.

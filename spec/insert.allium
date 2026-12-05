@@ -1,0 +1,207 @@
+-- allium: 3
+-- Prelum L1 — insertions: \insert<n>{...} and the page builder's side of it.
+--
+-- Reference: begin_insert_or_adjust (tex.web:21191), the insert_group case of
+-- handle_right_brace (tex.web:21220), the ins_node case of build_page
+-- (tex.web:19601), freeze_page_specs (tex.web:19310), the insertion half of
+-- fire_up (tex.web:19750) and ensure_vbox (tex.web:19320).
+--
+-- An insertion is material that does not go where it is written.  It is
+-- collected into \box<n> and the page reserves room for it by shrinking
+-- \pagegoal, so that a page with footnotes is shorter than one without.
+-- The amount of room is \count<n> thousandths of the material's height plus
+-- the width of \skip<n>, and \dimen<n> caps how much \box<n> may hold.
+--
+-- When the page fires, every insertion on it is appended to \box<n>, and
+-- what does not fit is held over for the next page and counted in
+-- \insertpenalties, which makes every break on the next page worse.
+--
+-- The split uses the same vertical breaker that \vsplit will: a glue after a
+-- box, and a penalty anywhere, is a breakpoint, and the cheapest badness
+-- plus penalty wins.  A break at the very end of the material ejects, which
+-- is why \insertpenalties can fall by 10000 when nothing can be cut.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule AnInsertionIsItsOwnKindOfNode {
+    when: AnInsertionIsWritten(it, class, material)
+
+    ensures:
+        -- The material is packed naturally into a vlist, and the node
+        -- remembers the class, that height plus depth, and the three
+        -- parameters the page will need: \splittopskip, \splitmaxdepth and
+        -- \floatingpenalty (tex.web:21220).  \showbox prints them as
+        -- "\insert<n>, natural size H; split(S,D); float cost F".
+        TheNodeIsAnInsertionOfThatClass(it, class)
+        ItsHeightIsTheNaturalHeightOfTheMaterial(it, material)
+        ItTakesNoRoomWhereItIsWritten(it)
+}
+
+rule AnInsertionReadsItsParametersAtTheClosingBrace {
+    when: AnInsertionIsWritten(it, class, material)
+
+    ensures:
+        -- The three parameters are read when the closing brace ends the
+        -- material and before the group is unsaved, so an assignment inside
+        -- the material applies (tex.web:21214).
+        TheInsertionParametersAreThoseInForceAtTheBrace(it)
+}
+
+rule AnInsertionShrinksThePageGoal {
+    when: AnInsertionReachesThePage(it, class)
+
+    ensures:
+        -- The first insertion of a class reserves \count<n>/1000 of its
+        -- height plus the width of \skip<n>, and every insertion of the
+        -- class that fits reserves its own share (tex.web:19617).
+        ThePageGoalShrinksByItsShare(it, class)
+        ThePageTotalIsUnchanged(it)
+}
+
+rule TheInsertionSkipJoinsThePage {
+    when: TheFirstInsertionOfAClassReachesThePage(it, class)
+
+    ensures:
+        -- \skip<n> is the correction glue for the class: its stretch joins
+        -- the page's stretch of that order and its shrink joins the page's
+        -- shrink (tex.web:19630).
+        ItsStretchJoinsThePagesStretch(it, class)
+        ItsShrinkJoinsThePagesShrink(it, class)
+}
+
+rule InfiniteGlueShrinkageIsReported {
+    when: TheFirstInsertionOfAClassReachesThePage(it, class)
+
+    requires:
+        TheClassSkipHasInfiniteShrink(it, class)
+
+    ensures:
+        -- The correction glue would let the page shrink without bound.  TeX
+        -- reports "Infinite glue shrinkage inserted from \skip<n>" and makes
+        -- the offensive shrinkability finite before it goes on
+        -- (tex.web:19643).
+        Reported(it, "Infinite glue shrinkage inserted from \skip<n>")
+}
+
+rule AnInsertionThatFitsFillsItsBox {
+    when: ThePageFiresWithAnInsertionOnIt(it, class)
+
+    ensures:
+        -- The material is appended to \box<n> and the box is packed
+        -- naturally, so the box is as tall as what it holds
+        -- (tex.web:19840).
+        TheBoxOfThatClassHoldsTheMaterial(it, class)
+        TheBoxIsPackedNaturally(it, class)
+}
+
+rule AnInsertionThatDoesNotFitIsSplit {
+    when: AnInsertionOverflowsItsClass(it, class)
+
+    ensures:
+        -- \dimen<n> caps the class, so material that would take \box<n>
+        -- past it is cut at the best vertical break (tex.web:19649).  The
+        -- head is what the page takes and the goal shrinks by its share;
+        -- the class becomes \split_up, so later insertions of it float.
+        TheHeadIsWhatThePageTakes(it, class)
+        ThePageGoalShrinksByTheHeadsShare(it, class)
+        TheClassHasOverflowed(it, class)
+}
+
+rule TheRemainderIsPrunedForTheNextPage {
+    when: AnInsertionIsSplit(it, class)
+
+    ensures:
+        -- The rest of the material is held over for the next page, with
+        -- its leading glue, kerns and penalties dropped and \splittopskip
+        -- put before its first box, shortened by that box's height
+        -- (tex.web:19862, 18869).
+        TheRemainderStartsWithSplitTopSkip(it, class)
+        TheRemainderIsCountedAsHeldOver(it, class)
+}
+
+rule AHeldOverInsertionPaysItsFloatingPenalty {
+    when: AnInsertionReachesAnOverflowedClass(it, class)
+
+    ensures:
+        -- Once a class has overflowed, every later insertion of it adds
+        -- \floatingpenalty to \insertpenalties and takes nothing from the
+        -- page (tex.web:19610).
+        TheFloatingPenaltyIsAdded(it, class)
+        ThePageGoalIsNotShrunk(it, class)
+}
+
+rule AnInsertionInAParagraphBelongsToThePage {
+    when: AnInsertionIsWrittenInAParagraph(it, class)
+
+    ensures:
+        -- The insertion is not part of the line: it waits for \par and
+        -- then joins the page, so the line's width is what the text alone
+        -- gives it (tex.web:21220).
+        TheLineDoesNotContainTheInsertion(it, class)
+        TheInsertionReachesThePageAfterTheParagraph(it, class)
+}
+
+rule AnInsertionOfThePageBoxIsOfClassZero {
+    when: AnInsertionOfBox255IsWritten(it)
+
+    ensures:
+        -- Box 255 is the page, so \insert255 is reported and becomes
+        -- \insert0 (tex.web:21195).
+        TheChangeIsReported(it)
+        TheInsertionIsOfClassZero(it)
+}
+
+rule AnInsertionClassDiscardsAnHboxInItsBox {
+    when: TheFirstInsertionOfAClassReachesThePageWithAnHboxInItsBox(it, class)
+
+    ensures:
+        -- ensure_vbox runs before the class's height is read, so an \hbox
+        -- in \box<n> is reported and thrown away and the class starts from
+        -- zero rather than counting the box's height (tex.web:19394).
+        TheChangeIsReported(it)
+        TheBoxIsVoid(it, class)
+        TheClassStartsFromZeroHeight(it, class)
+}
+
+rule TheMightSplitCountIncludesTheSplitInsertion {
+    when: APageWithASplitInsertionIsShown(it, class)
+
+    ensures:
+        -- The count runs from the head of the page through the insertion
+        -- that did not fit, so that one is counted too: TeX's loop is a
+        -- repeat-until that tests broken_ins after incrementing
+        -- (tex.web:19302).
+        TheCountReachesTheSplitInsertion(it, class)
+}
+
+rule TheInsertionSplitTraceNamesTheRoom {
+    when: AnInsertionIsSplit(it, class)
+
+    requires:
+        ThePageTracingIsOn(it)
+
+    ensures:
+        -- The display comes after the head has been measured and before the
+        -- goal shrinks: "% split<n> to <room>,<head height> p=<penalty>",
+        -- where the penalty is the one at the break, or -10000 when the
+        -- break is the end of the material (tex.web:19679).
+        TheTraceNamesTheRoom(it)
+        TheTraceNamesTheHeadAndItsPenalty(it)
+}
+
+rule HoldingInsertsLeavesThemInBox255 {
+    when: APageIsFired(it)
+
+    requires:
+        TheHoldingInsertsIsPositive(it)
+
+    ensures:
+        -- With `\holdinginserts>0` the page loop skips the insertion
+        -- entirely: the node stays in the page, reaches the routine inside
+        -- `\box255`, is not split and adds nothing to `\insertpenalties`
+        -- (tex.web:19759).
+        TheInsertionNodesStayInThePage(it)
+        TheInsertPenaltiesStayZero(it)
+}

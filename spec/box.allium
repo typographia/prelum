@@ -1,0 +1,339 @@
+-- allium: 3
+-- Prelum L2 — the box model: nodes, dimensions and glue setting.
+--
+-- Reference: the node types of tex.web §13 (hlist_node, vlist_node, rule_node,
+-- glue_node, kern_node, penalty_node), hpack (tex.web:12912) and vpackage
+-- (tex.web:13161).
+--
+-- This is the data model the list builder fills in.  A box is a list of nodes
+-- plus three dimensions and a glue setting; packing computes the dimensions
+-- and the ratio that the renderer will apply to each glue.  Nothing here knows
+-- about modes, primitives or fonts: a glyph arrives with its metrics already
+-- resolved, because that is what the scene needs too.
+--
+-- Not modelled here, and specified in prose instead:
+--   * disc, whatsit, math, mark, ins and adjust nodes, which need the
+--     paragraph builder, \\special and \\insert;
+--   * leaders and the subtype of a glue node.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule AnHlistIsAsWideAsItsContents {
+    when: HListPacked(it, list, NoTarget)
+
+    requires:
+        true
+
+    ensures:
+        -- With no "to" or "spread", the box is as wide as the sum of the
+        -- widths, and no glue is adjusted.
+        WidthOf(it) = NaturalWidthOf(list)
+        GlueSignOf(it) = Normal
+}
+
+rule AnHlistStretchesToItsTarget {
+    when: HListPacked(it, list, Target(w))
+
+    requires:
+        w > NaturalWidthOf(list)
+        TheListHasStretch(it)
+
+    ensures:
+        -- hpack stores the excess and the ratio; the glue keeps its natural
+        -- width in the node and is widened when the box is rendered.
+        WidthOf(it) = w
+        GlueSignOf(it) = Stretching
+        TheRatioIsExcessOverStretch(it)
+}
+
+rule ANegativeStretchStretchesTheOtherWay {
+    when: HListPacked(it, list, Target(w))
+
+    requires:
+        w > NaturalWidthOf(list)
+        TheListHasNegativeStretch(it)
+
+    ensures:
+        -- The ratio is the excess over the total stretch whatever its sign
+        -- (tex.web:13048), so a negative total makes the ratio negative and
+        -- the glue narrows: \hbox spread2pt{\hskip0pt plus-1bp} reaches its
+        -- target that way.
+        GlueSignOf(it) = Stretching
+        TheRatioIsNegative(it)
+}
+
+rule AnHlistShrinksToItsTarget {
+    when: HListPacked(it, list, Target(w))
+
+    requires:
+        w < NaturalWidthOf(list)
+        TheExcessIsAtMostTheShrink(it)
+
+    ensures:
+        WidthOf(it) = w
+        GlueSignOf(it) = Shrinking
+        TheRatioIsExcessOverShrink(it)
+}
+
+rule AnOverfullHlistUsesTheMaximumShrink {
+    when: HListPacked(it, list, Target(w))
+
+    requires:
+        w < NaturalWidthOf(list)
+        OnlyNormalShrinkIsPresent(it)
+        TheExcessIsMoreThanTheShrink(it)
+
+    ensures:
+        -- TeX caps the shrinkage at one: the glue gives all it has and the
+        -- box stays overfull (tex.web:13110).  A fil or fill shrink is not
+        -- capped.
+        GlueSignOf(it) = Shrinking
+        TheRatioIsOne(it)
+}
+
+rule AnHlistMovesItsInsertionsMarksAndAdjustmentsOut {
+    when: HListPackedDetaching(it, list)
+
+    requires:
+        TheListHoldsAnInsertionAMarkOrAnAdjustment(it)
+
+    ensures:
+        -- hpack moves insertion, mark and adjust nodes out of the line and
+        -- returns them in list order, so post_line_break can link them after
+        -- the box (tex.web:12956, 17415).  The packed box no longer holds
+        -- them, and its dimensions never counted them.
+        TheyAreReturnedInListOrder(it)
+        TheBoxDoesNotHoldThem(it)
+        WidthOf(it) = NaturalWidthOf(list)
+}
+
+rule AnOverfullHlistEndsWithTheOverfullRule {
+    when: HListPacked(it, list, Target(w))
+
+    requires:
+        w < NaturalWidthOf(list)
+        OnlyNormalShrinkIsPresent(it)
+        TheExcessIsMoreThanTheShrink(it)
+        TheExcessIsMoreThanTheFuzz(it)
+        TheOverfullRuleIsWiderThanZero(it)
+
+    ensures:
+        -- TeX appends a rule of the `\overfullrule` width to the end of the
+        -- list (tex.web:13132).  The dimensions are already fixed, so the
+        -- rule sticks out of the box instead of widening it, and its height
+        -- and depth stay running until a renderer resolves them.
+        TheListEndsWithARuleOfThatWidth(it, OverfullRuleOf(it))
+        WidthOf(it) = w
+}
+
+rule ABoxInsideTheFuzzIsNotMarked {
+    when: HListPacked(it, list, Target(w))
+
+    requires:
+        w < NaturalWidthOf(list)
+        TheExcessIsMoreThanTheShrink(it)
+        TheExcessIsAtMostTheShrinkPlusTheFuzz(it)
+
+    ensures:
+        -- `\hfuzz` hides a small overfull box (tex.web:13132): the report and
+        -- the rule both wait until the excess is more than the fuzz.
+        TheListHasNoOverfullRule(it)
+}
+
+rule TheHighestOrderOfInfinityWins {
+    when: HListPacked(it, list, Target(w))
+
+    requires:
+        w > NaturalWidthOf(list)
+        TheListHasSeveralStretchOrders(it)
+
+    ensures:
+        -- filll beats fill beats fil beats normal (tex.web:13052).
+        GlueOrderOf(it) = TheHighestStretchOrderPresent(it)
+}
+
+rule TheGlueIsRoundedAsARunningTotal {
+    when: HListPacked(it, list, Target(w))
+
+    requires:
+        w > NaturalWidthOf(list)
+
+    ensures:
+        -- A writer advances by `width - cur_g + new_cur_g`, where cur_g is
+        -- the running total of the stretch after the box's ratio
+        -- (tex.web:12439).  Rounding each glue by itself would put every
+        -- item after the second glue a unit away from TeX's page.
+        TheRunningTotalIsRounded(it)
+}
+
+rule AGlueOfAnotherOrderIsNotAdjusted {
+    when: HListPacked(it, list, Target(w))
+
+    requires:
+        w > NaturalWidthOf(list)
+
+    ensures:
+        -- Only glue whose stretch_order is the chosen one moves; a normal
+        -- glue in a box stretched at fil order keeps its width.
+        TheOtherOrdersKeepTheirWidths(it)
+}
+
+rule AVlistAddsHeightAndDepth {
+    when: VListPacked(it, list, NoTarget)
+
+    requires:
+        true
+
+    ensures:
+        -- vpackage adds height+depth of each item, and the last item's depth
+        -- becomes the box's depth rather than part of its height.
+        HeightOf(it) = NaturalHeightOf(list) - LastDepthOf(list)
+        DepthOf(it) = LastDepthOf(list)
+        WidthOf(it) = TheWidestItemOf(list)
+}
+
+rule TheDepthIsCappedByTheMaximum {
+    when: VListPacked(it, list, NoTarget)
+
+    requires:
+        LastDepthOf(list) > MaxDepthOf(it)
+
+    ensures:
+        -- The excess depth moves into the height (tex.web:13176).
+        DepthOf(it) = MaxDepthOf(it)
+        HeightOf(it) = NaturalHeightOf(list) - MaxDepthOf(it)
+}
+
+rule ASpreadHlistTargetAddsToTheNaturalWidth {
+    when: HListPacked(it, list, Spread(w))
+
+    requires:
+        true
+
+    ensures:
+        -- "to" means the target, "spread" means the natural size plus it.
+        WidthOf(it) = NaturalWidthOf(list) + w
+}
+
+rule AVlistStretchesToItsTarget {
+    when: VListPacked(it, list, Target(h))
+
+    requires:
+        h > NaturalVListHeightOf(list)
+        TheListHasStretch(it)
+
+    ensures:
+        -- vpackage sets the glue the same way hpack does, on the height
+        -- after the last depth has been capped (tex.web:13223).
+        HeightOf(it) = h
+        GlueSignOf(it) = Stretching
+        TheRatioIsExcessOverStretch(it)
+}
+
+rule AVlistShrinksToItsTarget {
+    when: VListPacked(it, list, Target(h))
+
+    requires:
+        h < NaturalVListHeightOf(list)
+        TheExcessIsAtMostTheShrink(it)
+
+    ensures:
+        HeightOf(it) = h
+        GlueSignOf(it) = Shrinking
+        TheRatioIsExcessOverShrink(it)
+}
+
+rule AnOverfullVlistUsesTheMaximumShrink {
+    when: VListPacked(it, list, Target(h))
+
+    requires:
+        h < NaturalVListHeightOf(list)
+        OnlyNormalShrinkIsPresent(it)
+        TheExcessIsMoreThanTheShrink(it)
+
+    ensures:
+        -- vpackage caps the shrinkage the same way hpack does.
+        GlueSignOf(it) = Shrinking
+        TheRatioIsOne(it)
+}
+
+rule ASpreadVlistTargetAddsToTheNaturalHeight {
+    when: VListPacked(it, list, Spread(h))
+
+    requires:
+        true
+
+    ensures:
+        HeightOf(it) = NaturalVListHeightOf(list) + h
+}
+
+rule ARuleCarriesThreeDimensions {
+    when: RuleCreated(it, w, h, d)
+
+    requires:
+        true
+
+    ensures:
+        -- A rule is a box with no list and no shift.
+        TheRuleIsAWholeBox(it, w, h, d)
+}
+
+rule AGlyphCarriesItsResolvedMetrics {
+    when: GlyphCreated(it, font, ch, w, h, d)
+
+    requires:
+        true
+
+    ensures:
+        -- The font metrics were resolved before the node was made, so packing
+        -- never consults a font.
+        TheGlyphIsAWholeBox(it, font, ch, w, h, d)
+}
+
+rule AShiftRaisesTheInkNotTheAdvance {
+    when: HListPacked(it, list, NoTarget)
+
+    requires:
+        TheListContainsAShiftedBox(it)
+
+    ensures:
+        -- hpack subtracts the shift from the height and adds it to the depth;
+        -- the width is the advance, which the shift does not change.
+        TheShiftedBoxExtendsTheInk(it)
+        WidthOf(it) = NaturalWidthOf(list)
+}
+
+------------------------------------------------------------
+-- Prose rules
+------------------------------------------------------------
+--
+-- B1. What a node is.  The enum carries the twelve TeX node kinds; this
+--     slice builds seven of them (hlist, vlist, rule, glyph, glue, kern,
+--     penalty).  A character is stored as a glyph with its metrics resolved,
+--     not as (font, code): the scene needs resolved metrics, and packing then
+--     never has to reach back into a font table.
+--
+-- B2. The glue setting.  hpack and vpackage store three things in the box:
+--     the sign, the order and the ratio.  The glue nodes keep their natural
+--     widths, and the ratio is applied when the box is rendered, so \showbox
+--     prints the natural widths and the setting separately.  The ratio is a
+--     rational number, not a float: the engine forbids floats in layout, and
+--     an exact quotient rounds the same way for every glue.
+--
+-- B3. The two infinities.  A glue has a stretch order and a shrink order.
+--     Stretching picks the highest order present (filll first); shrinking
+--     picks normal first, then fil, fill, filll (tex.web:13068).  Glue of
+--     another order is not adjusted at all.  When even the full normal shrink
+--     is not enough the box is overfull, and TeX stops at a ratio of one
+--     instead of shrinking past the glue's limit; an infinite shrink order is
+--     not capped, because it has no limit.
+--
+-- B4. Dimensions.  An hlist's height is the tallest item above the baseline
+--     and its depth the deepest below it; a vlist's height is the sum of
+--     height+depth with the last depth removed, and that last depth becomes
+--     the box's depth, capped by \boxmaxdepth.  NaturalHeightOf(list) is the
+--     running sum before the last depth is removed; NaturalVListHeightOf is
+--     that sum with the capped depth removed, which is what "to" and "spread"
+--     are measured from.  A shifted box moves ink, not advance.

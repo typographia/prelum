@@ -1,0 +1,72 @@
+-- allium: 3
+-- Prelum L1 — \special.
+--
+-- Reference: the primitive (tex.web:13500), the whatsit_node case of
+-- hlist_out (tex.web:21990) and the xxx opcodes (tex.web:11990).
+--
+-- A \special is a whatsit: it says something to whatever reads the output
+-- file, and takes no room on the page.  The text is expanded when the
+-- command is read and rendered to bytes; the DVI writer puts those bytes in
+-- an xxx opcode where the whatsit sits.
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule ASpecialIsAWhatsit {
+    when: ASpecialIsWritten(it, text)
+
+    ensures:
+        -- The node takes no room and prints as \special{...} with the
+        -- bytes it carries (tex.web:13520).
+        TheNodeTakesNoRoom(it)
+        ItPrintsAsASpecial(it, text)
+}
+
+rule ASpecialJoinsItsLine {
+    when: ASpecialIsWrittenInAParagraph(it, text)
+
+    ensures:
+        -- A whatsit in a paragraph belongs to the line it was written in
+        -- and survives the break (tex.web:21990).
+        TheSpecialIsInALineBox(it, text)
+}
+
+rule ASpecialInAFormulaJoinsTheMlist {
+    when: ASpecialIsWrittenInAFormula(it, text)
+
+    ensures:
+        -- A whatsit in a formula is an item of the mlist, like a \vrule
+        -- (tex.web:20519): TeX appends it to the list being built, which is
+        -- the mlist, and mlist_to_hlist keeps it in the box it makes.  The
+        -- colour package relies on it --- `$a \color{black}= b$` pushes a
+        -- colour inside the formula.
+        TheSpecialIsInTheFormulaBox(it, text)
+}
+
+rule ASpecialIsWrittenWhereTheGlueBeforeItEnds {
+    when: APageWithASpecialIsShipped(it)
+
+    requires:
+        TheSpecialFollowsGlue(it)
+
+    ensures:
+        -- special_out synchronises before it writes anything
+        -- (`synch_h; synch_v`, tex.web:24819), so the movement over the
+        -- glue is written first and the xxx opcode lands where the glue
+        -- ends.  The colour package depends on it: a `color push` after a
+        -- space must start where the space ends, not where the previous
+        -- character did.
+        TheCursorIsMovedBeforeTheXxx(it)
+}
+
+rule ASpecialBecomesAnXxxOpcode {
+    when: APageWithASpecialIsShipped(it)
+
+    ensures:
+        -- The bytes are written as an xxx opcode at the point the whatsit
+        -- sits, with the narrowest length field that holds them
+        -- (tex.web:11990).
+        TheBytesAreAnXxxOpcode(it)
+        NothingIsDrawnForIt(it)
+}
