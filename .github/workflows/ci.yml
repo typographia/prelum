@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Check out the workspace
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Check out the meta repository
+        uses: actions/checkout@v4
+        with:
+          repository: typographia/prelum-meta
+          path: prelum-meta
+
+      - name: Cache the reference sources
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/../refs
+          key: refs-${{ hashFiles('prelum-meta/refs.lock') }}
+
+      - name: Fetch the reference sources
+        run: prelum-meta/scripts/fetch-refs.sh ../refs
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-
+
+      - name: Test
+        run: cargo test --workspace --locked
+
+      - name: Build the CLI with Lua
+        run: cargo build -p prelum-cli --features lua --locked
