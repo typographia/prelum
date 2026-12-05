@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 """Check which primitives the reference sources define and the engine lacks.
 
-`tex.web`, `etex.ch` and `pdftex.web` each call `primitive("name", ...)` for
-every command they add.  The engine's names live in
-`crates/prelum-expand/src/eqtb.rs` (the `named_enum!` entries) plus the few
-control sequences it interns directly.  This compares the two sets and
-fails on any name that is neither implemented nor listed in
-`tools/primitives.baseline`.
+`tex.web`, `etex.ch`, `pdftex.web` and `xetex.web` call
+`primitive("name", ...)` for every command they add; LuaTeX builds its names
+with `primitive_luatex("name", ...)` in `luatexdir/tex/commands.c`.  The
+engine's names live in the `named_enum!` tables in
+`crates/prelum-expand/src/eqtb.rs`, plus the names it interns directly and
+the alias table that binds XeTeX's second spellings (\\Umathcode and
+\\XeTeXmathcode are one meaning).  This compares the sets and fails on any
+name that is neither implemented nor listed in `tools/primitives.baseline`.
 
-The baseline is the known gap: the PDF backend (M8) and the e-TeX extras not
-scheduled yet.  An entry that the engine now implements is a stale line --
-remove it, so the baseline only shrinks.
+The baseline is the known gap, grouped by the engine that owns the name: the
+PDF backend (M8), the e-TeX extras, and the XeTeX and LuaTeX surfaces.  An
+entry that the engine now implements is a stale line -- remove it, so the
+baseline only shrinks.
 
 Usage: tools/check-primitives.py [--bless]
 """
@@ -21,31 +24,43 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 REFS = ROOT.parent / "refs" / "engines" / "texlive-source" / "texk" / "web2c"
-SOURCES = ["tex.web", "etexdir/etex.ch", "pdftexdir/pdftex.web"]
 BASELINE = ROOT / "tools" / "primitives.baseline"
 EQTB = ROOT / "crates" / "prelum-expand" / "src" / "eqtb.rs"
 
 PRIMITIVE = re.compile(r'primitive\("([A-Za-z]+)"')
+LUATEX_PRIMITIVE = re.compile(r'primitive_luatex\("([a-z]+)"')
+SOURCES = [
+    ("tex.web", "tex.web", PRIMITIVE),
+    ("etexdir/etex.ch", "etexdir/etex.ch", PRIMITIVE),
+    ("pdftexdir/pdftex.web", "pdftexdir/pdftex.web", PRIMITIVE),
+    ("xetexdir/xetex.web", "xetexdir/xetex.web", PRIMITIVE),
+    ("luatexdir/tex/commands.c", "luatexdir/tex/commands.c", LUATEX_PRIMITIVE),
+]
 NAMED = re.compile(r'=>\s*b"([A-Za-z@]+)"')
 INTERNED = re.compile(r'intern_multi\(b"([A-Za-z@]+)"\)')
+# The XeTeX alias table binds the second spelling of each extended math
+# command to the same `Primitive` (expand.rs, the `install` loop).
+ALIASED = re.compile(r'\(b"([A-Za-z@]+)"(?:\.as_slice\(\))?,\s*Primitive::')
 
 
 def implemented() -> set:
     """Every command name the engine has a primitive meaning for."""
     names = set(NAMED.findall(EQTB.read_text()))
     for path in (ROOT / "crates" / "prelum-expand" / "src").rglob("*.rs"):
-        names |= set(INTERNED.findall(path.read_text(errors="ignore")))
+        text = path.read_text(errors="ignore")
+        names |= set(INTERNED.findall(text))
+        names |= set(ALIASED.findall(text))
     return names
 
 
 def reference() -> dict:
     """The primitives each reference file defines."""
     found = {}
-    for name in SOURCES:
+    for label, name, pattern in SOURCES:
         path = REFS / name
         if not path.exists():
             continue
-        found[name] = set(PRIMITIVE.findall(path.read_text(errors="ignore")))
+        found[label] = set(pattern.findall(path.read_text(errors="ignore")))
     return found
 
 
@@ -59,19 +74,33 @@ def read_baseline() -> set:
     }
 
 
-def write_baseline(names: set) -> None:
-    groups = {
-        "pdfTeX's PDF backend (M8)": [n for n in names if n.startswith("pdf")],
-        "e-TeX and TeXXeT extras not scheduled": [
-            n for n in names if not n.startswith("pdf")
-        ],
+def write_baseline(found: dict, missing: dict) -> None:
+    all_missing = {n for names in missing.values() for n in names}
+    pdf = found.get("pdftexdir/pdftex.web", set())
+    tex = found.get("tex.web", set())
+    etex = found.get("etexdir/etex.ch", set())
+    xetex = found.get("xetexdir/xetex.web", set())
+    luatex = found.get("luatexdir/tex/commands.c", set())
+    pdf_group = {n for n in all_missing if n.startswith("pdf") and n in pdf}
+    luatex_only = {
+        n for n in all_missing if n in luatex - tex - etex - pdf - xetex
     }
+    xetex_only = {
+        n for n in all_missing if n in xetex - tex - etex - pdf and n not in luatex_only
+    }
+    rest = all_missing - pdf_group - luatex_only - xetex_only
+    groups = [
+        ("pdfTeX's PDF backend (M8)", pdf_group),
+        ("XeTeX extras", xetex_only),
+        ("LuaTeX extras", luatex_only),
+        ("e-TeX and TeXXeT extras not scheduled", rest),
+    ]
     out = [
         "# Primitives the reference sources define and the engine does not.",
         "# Regenerate with tools/check-primitives.py --bless; remove entries",
         "# by hand as they are implemented, so the list only shrinks.",
     ]
-    for title, items in groups.items():
+    for title, items in groups:
         if not items:
             continue
         out.append(f"\n# {title}")
@@ -96,7 +125,7 @@ def main() -> int:
     stale = sorted(baseline & names)
 
     if "--bless" in sys.argv[1:]:
-        write_baseline({n for miss in missing.values() for n in miss})
+        write_baseline(found, missing)
         print(f"\nblessed {BASELINE.relative_to(ROOT)}")
         return 0
 
