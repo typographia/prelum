@@ -18,7 +18,6 @@ pdfdestmargin
 pdfdraftmode
 pdfeachlinedepth
 pdfeachlineheight
-pdfelapsedtime
 pdfendlink
 pdfendthread
 pdfescapehex
@@ -95,7 +94,6 @@ pdfrandomseed
 pdfrefobj
 pdfrefxform
 pdfrefximage
-pdfresettimer
 pdfrestore
 pdfretval
 pdfrunninglinkoff
@@ -130,11 +128,9 @@ pdfximagebbox
 
 # XeTeX extras
 creationdate
-elapsedtime
 normaldeviate
 primitive
 randomseed
-resettimer
 setrandomseed
 uniformdeviate
 
