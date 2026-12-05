@@ -6,7 +6,8 @@ submodule, so one checkout builds and tests everything.
 
 The workspace keeps what the crates do not: the Allium specifications
 (`spec/`), the translation rulebook (`migration/`), and the gates and
-profilers (`tools/`).
+profilers (`tools/`).  The project documentation and the reference-source
+lock live in [typographia/prelum-meta](https://github.com/typographia/prelum-meta).
 
 ```
 crates/prelum-input/    L0: bytes -> tokens (catcodes, tokenizer, spans)
@@ -56,7 +57,9 @@ git add crates/prelum-box
 umbrella's commit records the exact revisions, so tag the umbrella when a set
 of revisions is known to work together.
 
-The TeX Live reference tree (`refs/`) is not a submodule: tests that read its
-fonts or pattern files skip when it is absent (see the Prelum `docs/03`).
+The third-party reference tree (`refs/`) is not versioned anywhere: the meta
+repository locks each checkout and `scripts/fetch-refs.sh ../refs` recreates
+it beside this one.  Tests that read a reference font or pattern skip when it
+is absent; the gates and the oracle tests need it.
 
 Licensed under MIT OR Apache-2.0.
