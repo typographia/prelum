@@ -130,10 +130,19 @@ def paragraph(rng: random.Random) -> str:
 
 
 def ensure_format(exe: pathlib.Path) -> pathlib.Path:
-    """Build the plain format when it is missing (as the plain byte gate does)."""
+    """Build the plain format when it is missing or older than the engine.
+
+    A format is a memory image keyed to the engine's primitive table, so an
+    engine that changed refuses an older one; the engine's mtime is the
+    proxy the other gates use.
+    """
     fmt = exe.parent / "tmp" / "plain-driver.fmt"
     if fmt.exists():
-        return fmt
+        built = fmt.stat().st_mtime
+        engine = exe.stat().st_mtime
+        if built >= engine:
+            return fmt
+        fmt.unlink()
     fmt.parent.mkdir(parents=True, exist_ok=True)
     driver = fmt.parent / "plain-driver.tex"
     driver.write_text("\\input plain\n\\dump\n")
