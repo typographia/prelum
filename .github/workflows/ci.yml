@@ -53,3 +53,16 @@ jobs:
 
       - name: Build the CLI with Lua
         run: cargo build -p prelum-cli --features lua --locked
+
+      - name: Extract the corpus
+        run: prelum/tools/pgf-corpus.py --out .tmp/corpus --manual-prelude
+
+      - name: Vector gate (sample chapters)
+        run: |
+          set -e
+          for chapter in tikz-shapes library-patterns tikz-arrows dv-stylesheets; do
+            prelum/tools/pgf-vectors.py "$PWD/.tmp/corpus" --chapter "$chapter" --work "$PWD/target/ci-vectors"
+          done
+
+      - name: T3 gate
+        run: prelum/tools/t3-pixels.py
