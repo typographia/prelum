@@ -68,7 +68,6 @@ pdfmovechars
 pdfnames
 pdfnobuiltintounicode
 pdfnoligatures
-pdfnormaldeviate
 pdfobj
 pdfobjcompresslevel
 pdfomitcharset
@@ -90,7 +89,6 @@ pdfprimitive
 pdfprotrudechars
 pdfptexuseunderscore
 pdfpxdimen
-pdfrandomseed
 pdfrefobj
 pdfrefxform
 pdfrefximage
@@ -100,7 +98,6 @@ pdfrunninglinkoff
 pdfrunninglinkon
 pdfsave
 pdfsetmatrix
-pdfsetrandomseed
 pdfsnaprefpoint
 pdfsnapy
 pdfsnapycomp
@@ -118,7 +115,6 @@ pdftracingfonts
 pdftrailer
 pdftrailerid
 pdfunescapehex
-pdfuniformdeviate
 pdfuniqueresname
 pdfvorigin
 pdfxform
@@ -128,11 +124,7 @@ pdfximagebbox
 
 # XeTeX extras
 creationdate
-normaldeviate
 primitive
-randomseed
-setrandomseed
-uniformdeviate
 
 # LuaTeX extras
 adjustspacing
