@@ -121,9 +121,6 @@ pdfxformname
 pdfximage
 pdfximagebbox
 
-# XeTeX extras
-creationdate
-
 # LuaTeX extras
 adjustspacing
 alignmark
@@ -274,14 +271,12 @@ xtoksapp
 xtokspre
 
 # e-TeX and TeXXeT extras not scheduled
-TeXXeTstate
 beginL
 beginR
 endL
 endR
 letterspacefont
 pagediscards
-predisplaydirection
 savinghyphcodes
 savingvdiscards
 showgroups
