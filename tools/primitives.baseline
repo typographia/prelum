@@ -301,17 +301,14 @@ xtokspre
 TeXXeTstate
 beginL
 beginR
-clubpenalties
 currentifbranch
 currentiftype
-displaywidowpenalties
 endL
 endR
 ifpdfabsdim
 ifpdfabsnum
 ifpdfprimitive
 ignoreprimitiveerror
-interlinepenalties
 lastlinefit
 leftmarginkern
 letterspacefont
@@ -325,4 +322,3 @@ showgroups
 showifs
 showtokens
 splitdiscards
-widowpenalties
