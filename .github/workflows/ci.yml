@@ -33,7 +33,7 @@ jobs:
       - name: Fetch the reference sources
         env:
           PRELUMS_REFS: ${{ github.workspace }}/../refs
-        run: prelum-meta/tools/refresh-refs.sh
+        run: prelum-meta/tools/refresh-refs.sh macros/pgf
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
