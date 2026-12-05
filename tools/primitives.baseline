@@ -142,7 +142,6 @@ primitive
 randomseed
 resettimer
 setrandomseed
-suppressfontnotfounderror
 uniformdeviate
 
 # LuaTeX extras
@@ -300,7 +299,6 @@ beginL
 beginR
 endL
 endR
-ignoreprimitiveerror
 lastlinefit
 leftmarginkern
 letterspacefont
