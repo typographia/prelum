@@ -79,8 +79,13 @@ def first_tikz_blocks(corpus: pathlib.Path, count: int) -> list[pathlib.Path]:
 
 def ensure_format(fmt_dir: pathlib.Path) -> pathlib.Path | None:
     fmt = fmt_dir / "latex.fmt"
-    if fmt.exists():
+    engine = compare.engine()
+    # A format is a memory image keyed to the engine's primitive table: a
+    # binary newer than the format cannot load it.  Rebuild instead of
+    # failing every block with the format's own error.
+    if fmt.exists() and fmt.stat().st_mtime >= engine.stat().st_mtime:
         return fmt
+    fmt.unlink(missing_ok=True)
     fmt_dir.mkdir(parents=True, exist_ok=True)
     cmd = [str(compare.engine()), "--personality", "xetex", "-ini",
            str(compare.TEXLIVE / "tex/latex/base/latex.ltx"),

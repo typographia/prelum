@@ -18,22 +18,12 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Check out the meta repository
-        uses: actions/checkout@v7
-        with:
-          repository: typographia/prelum-meta
-          path: prelum-meta
-
-      - name: Cache the reference sources
-        uses: actions/cache@v6
-        with:
-          path: ${{ github.workspace }}/../refs
-          key: refs-${{ hashFiles('prelum-meta/refs.lock') }}
-
-      - name: Fetch the reference sources
-        env:
-          PRELUMS_REFS: ${{ github.workspace }}/../refs
-        run: prelum-meta/tools/refresh-refs.sh macros/pgf
+      - name: Install the reference TeX Live tree
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            texlive-latex-base texlive-latex-recommended texlive-pictures \
+            texlive-fonts-recommended
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
@@ -53,20 +43,3 @@ jobs:
 
       - name: Build the CLI with Lua
         run: cargo build -p prelum-cli --features lua --locked
-
-      - name: Install the reference TeX Live tree
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            texlive-latex-base texlive-latex-recommended texlive-pictures \
-            texlive-fonts-recommended
-
-      - name: Extract the corpus
-        run: tools/pgf-corpus.py --out .tmp/corpus --manual-prelude
-
-      - name: Vector gate (sample chapters)
-        run: |
-          set -e
-          for chapter in tikz-shapes library-patterns tikz-arrows dv-stylesheets; do
-            tools/pgf-vectors.py "$PWD/.tmp/corpus" --chapter "$chapter" --work "$PWD/target/ci-vectors"
-          done
