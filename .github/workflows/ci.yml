@@ -31,7 +31,9 @@ jobs:
           key: refs-${{ hashFiles('prelum-meta/refs.lock') }}
 
       - name: Fetch the reference sources
-        run: prelum-meta/scripts/fetch-refs.sh ../refs
+        env:
+          PRELUMS_REFS: ${{ github.workspace }}/../refs
+        run: prelum-meta/tools/refresh-refs.sh
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable

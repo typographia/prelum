@@ -1,0 +1,21 @@
+NOTICE
+
+Prelum
+Copyright 2026 the Prelum authors
+
+This product includes software developed by third parties.  Every entry below
+is a fragment that was *adapted* (not merely read); references that are only
+read for behaviour are listed in docs/03-licensing.md and do not appear here.
+
+(none yet -- nothing has been adapted)
+
+---
+
+Reference trees consulted for behaviour only, not incorporated:
+
+  TeX Live (tex.web: Knuth; pdftex: GPL-2.0; xetex: XeTeX licence)
+  LaTeX2e (LPPL-1.3c)
+  pgf/TikZ (LPPL-1.3c, GPL-2.0)
+  dvisvgm (GPL-3.0)
+  GNU TeXmacs (GPL-3.0)
+  RusTeX (no licence file; read for structure only)

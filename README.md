@@ -58,8 +58,8 @@ umbrella's commit records the exact revisions, so tag the umbrella when a set
 of revisions is known to work together.
 
 The third-party reference tree (`refs/`) is not versioned anywhere: the meta
-repository locks each checkout and `scripts/fetch-refs.sh ../refs` recreates
-it beside this one.  Tests that read a reference font or pattern skip when it
+repository locks each checkout and `tools/refresh-refs.sh` recreates it beside
+this one (`PRELUMS_REFS` points the script at another target).  Tests that read a reference font or pattern skip when it
 is absent; the gates and the oracle tests need it.
 
 Licensed under MIT OR Apache-2.0.

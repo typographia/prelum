@@ -1,0 +1,15 @@
+Prelum is dual-licensed under either of
+
+  * Apache License, Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
+  * MIT license (https://opensource.org/licenses/MIT)
+
+at your option.  This is the Rust ecosystem's conventional dual licence: the
+permissive option matches the references we may adapt (Typst, comemo, tectonic,
+texres, reTeX), and the patent grant in Apache-2.0 covers the rest.
+
+The canonical licence texts are added alongside the first source file.  Until
+then this repository contains only prose and shell scripts.
+
+Note that this repository *describes* a TeX-compatible engine but ships no
+TeX source and no LaTeX macros: those are read from a TeX Live tree at runtime,
+under their own licences.  See docs/03-licensing.md.
