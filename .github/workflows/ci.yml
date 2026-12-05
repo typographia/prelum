@@ -14,18 +14,18 @@ jobs:
     timeout-minutes: 120
     steps:
       - name: Check out the workspace
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           submodules: recursive
 
       - name: Check out the meta repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: typographia/prelum-meta
           path: prelum-meta
 
       - name: Cache the reference sources
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ github.workspace }}/../refs
           key: refs-${{ hashFiles('prelum-meta/refs.lock') }}
@@ -39,7 +39,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       - name: Cache cargo
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
