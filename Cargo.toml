@@ -66,5 +66,5 @@ prelum-cli = { path = "crates/prelum-cli" }
 [patch."https://github.com/typographia/web2rust.git"]
 web2rust = { path = "tools/web2rust" }
 
-[patch."https://github.com/typographia/refgate.git"]
-refgate = { path = "tools/refgate" }
+[patch."https://github.com/typographia/prelum-refgate.git"]
+prelum-refgate = { path = "tools/prelum-refgate" }

@@ -215,7 +215,7 @@ dependencies = [
 
 [[package]]
 name = "prelum-cli"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "prelum-box",
  "prelum-dvi",
@@ -225,10 +225,10 @@ dependencies = [
  "prelum-format",
  "prelum-input",
  "prelum-lua",
+ "prelum-refgate",
  "prelum-scene",
  "prelum-svg",
  "prelum-type1",
- "refgate",
 ]
 
 [[package]]
@@ -311,6 +311,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "prelum-refgate"
+version = "0.0.2"
+
+[[package]]
 name = "prelum-scene"
 version = "0.0.1"
 dependencies = [
@@ -373,10 +377,6 @@ checksum = "ed2bf2547551a7053d6fdfafda3f938979645c44812fbfcda098faae3f1a362d"
 dependencies = [
  "bitflags",
 ]
-
-[[package]]
-name = "refgate"
-version = "0.0.1"
 
 [[package]]
 name = "rustc-hash"

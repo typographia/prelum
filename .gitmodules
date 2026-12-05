@@ -58,6 +58,6 @@
 [submodule "tools/web2rust"]
 	path = tools/web2rust
 	url = https://github.com/typographia/web2rust.git
-[submodule "tools/refgate"]
-	path = tools/refgate
-	url = https://github.com/typographia/refgate.git
+[submodule "tools/prelum-refgate"]
+	path = tools/prelum-refgate
+	url = https://github.com/typographia/prelum-refgate.git
