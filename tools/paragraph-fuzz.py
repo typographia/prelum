@@ -18,14 +18,12 @@ The engine has to be built first: `cargo build --release -p prelum-cli`.
 A `plain-driver.fmt` next to the engine is used when it exists; the plain
 byte gate (`crates/prelum-cli/tests/plain.rs`) writes one.
 
-Known difference, 2026-12-06: a hyphenated word whose letters form a
-ligature or kern is reconstituted by TeX with a discretionary whose
-replacement keeps the unbroken word's nodes (`office` is `o` + `ffi` + `c` +
-`e`, and the discretionary before the `ffi` has pre-break `f-`, post-break
-`fi`).  The engine re-sets the pieces independently, so `office` becomes
-`o f fi c e` even when no break is taken.  The gate above reports these
-documents; fixing it needs a port of TeX's `reconstitute` (tex.web:17787)
-with the major/minor branches of `@<Create and append a discretionary...@>`.
+On 2026-12-06, seed 5 and 100 documents leaves two differences, both
+documents that mix `{\tt ...}` or `\ss` with `\xspaceskip`: the engine's
+line breaks leave a different cut than pdftex's.  Every other document in
+this sweep is command-for-command identical, including the hyphenated
+ligature words (`office`, `waffle`, `efficient`, `difficult`) whose
+discretionaries come from TeX's `reconstitute` model (tex.web:17787).
 """
 
 import pathlib
