@@ -25,7 +25,6 @@ pdfescapehex
 pdfescapename
 pdfescapestring
 pdffakespace
-pdffilemoddate
 pdffirstlineheight
 pdffontattr
 pdffontexpand
@@ -132,7 +131,6 @@ pdfximagebbox
 # XeTeX extras
 creationdate
 elapsedtime
-filemoddate
 normaldeviate
 primitive
 randomseed
