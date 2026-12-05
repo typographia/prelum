@@ -1,0 +1,63 @@
+[submodule "crates/prelum-macros"]
+	path = crates/prelum-macros
+	url = https://github.com/typographia/prelum-macros.git
+[submodule "crates/prelum-webmap"]
+	path = crates/prelum-webmap
+	url = https://github.com/typographia/prelum-webmap.git
+[submodule "crates/prelum-input"]
+	path = crates/prelum-input
+	url = https://github.com/typographia/prelum-input.git
+[submodule "crates/prelum-expand"]
+	path = crates/prelum-expand
+	url = https://github.com/typographia/prelum-expand.git
+[submodule "crates/prelum-font-tfm"]
+	path = crates/prelum-font-tfm
+	url = https://github.com/typographia/prelum-font-tfm.git
+[submodule "crates/prelum-box"]
+	path = crates/prelum-box
+	url = https://github.com/typographia/prelum-box.git
+[submodule "crates/prelum-hyphen"]
+	path = crates/prelum-hyphen
+	url = https://github.com/typographia/prelum-hyphen.git
+[submodule "crates/prelum-par"]
+	path = crates/prelum-par
+	url = https://github.com/typographia/prelum-par.git
+[submodule "crates/prelum-math"]
+	path = crates/prelum-math
+	url = https://github.com/typographia/prelum-math.git
+[submodule "crates/prelum-format"]
+	path = crates/prelum-format
+	url = https://github.com/typographia/prelum-format.git
+[submodule "crates/prelum-type1"]
+	path = crates/prelum-type1
+	url = https://github.com/typographia/prelum-type1.git
+[submodule "crates/prelum-lua"]
+	path = crates/prelum-lua
+	url = https://github.com/typographia/prelum-lua.git
+[submodule "crates/prelum-font-otf"]
+	path = crates/prelum-font-otf
+	url = https://github.com/typographia/prelum-font-otf.git
+[submodule "crates/prelum-woff2"]
+	path = crates/prelum-woff2
+	url = https://github.com/typographia/prelum-woff2.git
+[submodule "crates/prelum-dvi"]
+	path = crates/prelum-dvi
+	url = https://github.com/typographia/prelum-dvi.git
+[submodule "crates/micro-gs"]
+	path = crates/micro-gs
+	url = https://github.com/typographia/micro-gs.git
+[submodule "crates/prelum-scene"]
+	path = crates/prelum-scene
+	url = https://github.com/typographia/prelum-scene.git
+[submodule "crates/prelum-svg"]
+	path = crates/prelum-svg
+	url = https://github.com/typographia/prelum-svg.git
+[submodule "crates/prelum-cli"]
+	path = crates/prelum-cli
+	url = https://github.com/typographia/prelum-cli.git
+[submodule "tools/web2rust"]
+	path = tools/web2rust
+	url = https://github.com/typographia/web2rust.git
+[submodule "tools/refgate"]
+	path = tools/refgate
+	url = https://github.com/typographia/refgate.git

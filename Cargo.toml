@@ -1,0 +1,70 @@
+[workspace]
+resolver = "2"
+members = ["crates/*", "tools/*"]
+
+# Unified development: every crate is a git submodule; the published
+# manifests pin git revisions, and these patches build the local copies.
+# A crates.io release would use the same manifests without the patches.
+
+[patch."https://github.com/typographia/prelum-macros.git"]
+prelum-macros = { path = "crates/prelum-macros" }
+
+[patch."https://github.com/typographia/prelum-webmap.git"]
+prelum-webmap = { path = "crates/prelum-webmap" }
+
+[patch."https://github.com/typographia/prelum-input.git"]
+prelum-input = { path = "crates/prelum-input" }
+
+[patch."https://github.com/typographia/prelum-expand.git"]
+prelum-expand = { path = "crates/prelum-expand" }
+
+[patch."https://github.com/typographia/prelum-font-tfm.git"]
+prelum-font-tfm = { path = "crates/prelum-font-tfm" }
+
+[patch."https://github.com/typographia/prelum-box.git"]
+prelum-box = { path = "crates/prelum-box" }
+
+[patch."https://github.com/typographia/prelum-hyphen.git"]
+prelum-hyphen = { path = "crates/prelum-hyphen" }
+
+[patch."https://github.com/typographia/prelum-par.git"]
+prelum-par = { path = "crates/prelum-par" }
+
+[patch."https://github.com/typographia/prelum-math.git"]
+prelum-math = { path = "crates/prelum-math" }
+
+[patch."https://github.com/typographia/prelum-format.git"]
+prelum-format = { path = "crates/prelum-format" }
+
+[patch."https://github.com/typographia/prelum-type1.git"]
+prelum-type1 = { path = "crates/prelum-type1" }
+
+[patch."https://github.com/typographia/prelum-lua.git"]
+prelum-lua = { path = "crates/prelum-lua" }
+
+[patch."https://github.com/typographia/prelum-font-otf.git"]
+prelum-font-otf = { path = "crates/prelum-font-otf" }
+
+[patch."https://github.com/typographia/prelum-woff2.git"]
+prelum-woff2 = { path = "crates/prelum-woff2" }
+
+[patch."https://github.com/typographia/prelum-dvi.git"]
+prelum-dvi = { path = "crates/prelum-dvi" }
+
+[patch."https://github.com/typographia/micro-gs.git"]
+micro-gs = { path = "crates/micro-gs" }
+
+[patch."https://github.com/typographia/prelum-scene.git"]
+prelum-scene = { path = "crates/prelum-scene" }
+
+[patch."https://github.com/typographia/prelum-svg.git"]
+prelum-svg = { path = "crates/prelum-svg" }
+
+[patch."https://github.com/typographia/prelum-cli.git"]
+prelum-cli = { path = "crates/prelum-cli" }
+
+[patch."https://github.com/typographia/web2rust.git"]
+web2rust = { path = "tools/web2rust" }
+
+[patch."https://github.com/typographia/refgate.git"]
+refgate = { path = "tools/refgate" }
