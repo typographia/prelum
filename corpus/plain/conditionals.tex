@@ -1,0 +1,18 @@
+% plain's \newif and \loop, over a count register: the subset has both, and
+% a document is the only thing that proves they still work through a format.
+\newif\iffoo
+\footrue
+\iffoo \else \errmessage{\string\newif\space did not take the true branch}\fi
+\foofalse
+\iffoo \errmessage{\string\newif\space stayed true after \string\foofalse}\fi
+\count0=0
+\loop
+    \ifnum\count0<3
+    \advance\count0 by 1
+\repeat
+\ifnum\count0=3 \else
+    \errmessage{\string\loop\space ran \the\count0\space times, not 3}
+\fi
+\message{CORPUS-OK}
+\vbox{\hrule width \count0 pt height 2pt}
+\end

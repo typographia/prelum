@@ -28,19 +28,29 @@ ALLOWED = {
     "micro-gs": set(),
     "prelum-font-tfm": set(),
     "prelum-webmap": set(),
+    # L2 metrics: the trait over a font's metrics, implemented by the TFM and
+    # the OpenType reader.  A font is a file plus a shape, and the layer that
+    # names one must not depend on the layer that lays anything out.
+    "prelum-font": {"prelum-font-tfm"},
+    "prelum-font-otf": {"prelum-type1", "prelum-font"},
+    # L3: native words set by the shaper, over the OpenType reader.
+    "prelum-shape": {"prelum-box", "prelum-font", "prelum-font-otf"},
     "prelum-box": {"prelum-input"},
     "prelum-par": {"prelum-box", "prelum-font-tfm", "prelum-hyphen"},
     # The standalone math crate: the base libraries, and the line breaker only
     # behind `text-mode`.
-    "prelum-math": {"prelum-box", "prelum-font-tfm", "prelum-par"},
+    "prelum-math": {"prelum-box", "prelum-font", "prelum-font-tfm", "prelum-par"},
     "prelum-scene": {"prelum-box", "prelum-input"},
     "prelum-dvi": {"prelum-box"},
     "prelum-woff2": {"prelum-type1"},
-    "prelum-font-otf": {"prelum-type1"},
+
     "prelum-expand": {
         "prelum-input",
         "prelum-macros",
         "prelum-font-tfm",
+        "prelum-font",
+        "prelum-font-otf",
+        "prelum-shape",
         "prelum-box",
         "prelum-hyphen",
         "prelum-par",
@@ -57,6 +67,8 @@ ALLOWED = {
         "prelum-box",
         "prelum-expand",
         "prelum-font-tfm",
+        "prelum-font",
+        "prelum-font-otf",
         "prelum-hyphen",
         "prelum-input",
     },
@@ -84,7 +96,7 @@ ALLOWED = {
 # name them.
 FEATURE_EDGES = {
     ("prelum-math", "prelum-par"): "text-mode",
-    # Native only: `mlua` links a C Lua, which wasm cannot have.
+    # The interpreter is optional in the CLI, as it is in the crate.
     ("prelum-cli", "prelum-lua"): "lua",
 }
 

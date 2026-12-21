@@ -259,10 +259,11 @@ rule TheExtensionsVersionIsTwo {
     when: TheExtensionsVersionIsExpanded(it)
 
     ensures:
-        -- \eTeXversion is a convert, not a parameter: it inserts the digits
-        -- of the version, so \ifx\eTeXversion\undefined is false and
-        -- \count0=\eTeXversion sets 2.  The number is the engine's, not the
-        -- document's.
+        -- \eTeXversion is an internal integer (eTeX_version_code,
+        -- etex.ch:3219), not a convert: \count0=\eTeXversion and
+        -- \number\eTeXversion read 2, \ifx\eTeXversion\undefined is false,
+        -- and \message prints the control sequence itself because it does
+        -- not expand.  The number is the engine's, not the document's.
         TheDigitsTwoAreInserted(it)
 }
 

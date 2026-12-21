@@ -6,6 +6,13 @@ members = ["crates/*", "tools/web2rust", "tools/prelum-refgate"]
 # manifests pin git revisions, and these patches build the local copies.
 # A crates.io release would use the same manifests without the patches.
 
+# `piccolo` is vendored with one patch (a string metatable, so `s:sub(1, 1)`
+# works); the file says PRELUM PATCH where it differs.  A crates.io release
+# would use the upstream pin and lose string methods, so the patch is part of
+# the requirement, not a local convenience -- see TODO.md.
+[patch."https://github.com/kyren/piccolo"]
+piccolo = { path = "vendor/piccolo" }
+
 [patch."https://github.com/typographia/prelum-macros.git"]
 prelum-macros = { path = "crates/prelum-macros" }
 

@@ -311,7 +311,7 @@ RECT = re.compile(r"<rect x=\"([-0-9.e]+)\" y=\"([-0-9.e]+)\" width=\"([-0-9.e]+
 
 def svg(path: pathlib.Path) -> tuple[list[tuple[int, int, float, float, tuple]], int]:
     """The placed glyphs of every page: font, code, x, y, and the matrix."""
-    text = path.read_text(errors="replace")
+    text = path.read_text(encoding="utf-8", errors="replace")
     stack: list[tuple[float, ...]] = [IDENTITY]
     glyphs = []
     rects = 0

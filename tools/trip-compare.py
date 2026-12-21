@@ -55,7 +55,7 @@ def run_test() -> str:
 def reference() -> list:
     """The complaints trip.log records, in order."""
     out = []
-    for line in TRIP_LOG.read_text(errors="replace").splitlines():
+    for line in TRIP_LOG.read_text(encoding="utf-8", errors="replace").splitlines():
         if line.startswith("! "):
             out.append(line[2:])
         elif line.startswith("Missing character:"):
@@ -77,7 +77,7 @@ def main() -> int:
                     help="reuse a saved PRELUM_TRIP_DIAGS capture")
     args = ap.parse_args()
 
-    text = args.diag.read_text() if args.diag else run_test()
+    text = args.diag.read_text(encoding="utf-8") if args.diag else run_test()
     ours = [m.group(1).strip()
             for m in re.finditer(r"^DIAG \d+: (.*)$", text, re.M)]
     ref = reference()

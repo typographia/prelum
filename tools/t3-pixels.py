@@ -68,7 +68,7 @@ def first_tikz_blocks(corpus: pathlib.Path, count: int) -> list[pathlib.Path]:
     chosen = []
     for chapter in sorted(p for p in corpus.iterdir() if p.is_dir()):
         for tex in sorted(chapter.glob("*.tex")):
-            text = tex.read_text(errors="replace")
+            text = tex.read_text(encoding="utf-8", errors="replace")
             if "\\begin{tikzpicture}" in text or "\\tikz" in text:
                 chosen.append(tex)
                 break
@@ -230,7 +230,7 @@ def main() -> int:
     print(f"T3: {passed}/{len(blocks)} pass, {failed} fail, {known} known, "
           f"{skipped} skipped, in {time.time() - started:.0f}s")
     report = args.output / "report.txt"
-    report.write_text("\n".join(lines) + "\n")
+    report.write_text("\n".join(lines, encoding="utf-8") + "\n")
     print(f"report written to {report}")
     return 0 if failed == 0 else 1
 

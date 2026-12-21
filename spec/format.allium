@@ -58,8 +58,22 @@ rule EveryRegisterKeepsItsValue {
 
     ensures:
         -- Counts, dimens, skips, mu-skips, token lists, the five code tables
-        -- and the named parameters are all state a document can assign.
+        -- and the named parameters are all state a document can assign.  The
+        -- e-TeX enhancement switch is the one exception, and it has its own
+        -- rule below.
         EveryRegisterComesBackIdentical(it)
+}
+
+rule AnEnhancementIsDisabledByADump {
+    when: EnhancementsRoundTrip(it)
+
+    ensures:
+        -- e-TeX disables every enhancement just before it writes the file
+        -- (etex.ch:3232), and re-initialises them when the file is read back
+        -- (etex.ch:3236-3240).  A format therefore never carries
+        -- `\TeXXeTstate` on: a direction directive after a load is still
+        -- "Improper \beginL" until the document enables it.
+        TheEnhancementIsOff(it)
 }
 
 rule TheCatcodesSurvive {
@@ -119,6 +133,22 @@ rule ACorruptFormatIsRefused {
         -- does not end where its length says are all refused, because a
         -- half-applied format is worse than no format.
         TheLoadFailsWithACorruptError(it)
+}
+
+rule AFormatBuildInstallsPlainFromItsFile {
+    when: AFormatIsBuilt(it)
+
+    ensures:
+        -- A build starts in INITEX, where only `\`, `%`, space,
+        -- end-of-line and the letters are structural (tex.web:4838); `{`,
+        -- `}` and `#` are ordinary characters.  The state a format carries
+        -- therefore comes from the format's own source file, not from the
+        -- interpreter that reads it: running plain.tex as a file under
+        -- INITEX must leave the catcodes and the macros that running the
+        -- same source embedded leaves.  A source file that only works when
+        -- the host pre-sets the table cannot build a format.
+        TheCatcodesAreTheFilesOwn(it)
+        TheMacrosAreTheFilesOwn(it)
 }
 
 rule ADumpEndsTheRun {

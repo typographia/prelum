@@ -168,7 +168,7 @@ def blocks(text: str):
 
 
 def lua_declarations(text: str, spans: list[tuple[int, int]]) -> list[tuple[int, str]]:
-    """The chapter's own `\directlua{...}` declarations, and where each ends.
+    r"""The chapter's own `\directlua{...}` declarations, and where each ends.
 
     A graph-drawing chapter declares its algorithm with `\directlua` in the
     prose, right after the `codeexample` that shows the same code, and the
@@ -267,7 +267,7 @@ def manual_libraries(path: pathlib.Path) -> str:
     """
     if not path.exists():
         return ""
-    text = strip_comments(path.read_text(errors="replace"))
+    text = strip_comments(path.read_text(encoding="utf-8", errors="replace"))
     found = LIBRARIES.findall(text)
     names = [n.strip() for n in re.split(r"[,\s]+", found[0]) if n.strip()] if found else []
     # `external` is the manual's own figure cache: it makes a Makefile and
@@ -320,7 +320,7 @@ def main() -> int:
     # The stamp goes down before the first document: it says who wrote the
     # directory, which is true even if this run stops half way.
     out.mkdir(parents=True, exist_ok=True)
-    (out / ".extracted-by").write_text(stamp() + "\n")
+    (out / ".extracted-by").write_text(stamp() + "\n", encoding="utf-8")
     libraries = (
         manual_libraries(refs / "pgfmanual-en-main-preamble.tex")
         if args.manual_prelude
@@ -328,7 +328,7 @@ def main() -> int:
     )
     written = skipped = 0
     for chapter in sorted(refs.glob(f"pgfmanual-en-{args.chapter}.tex")):
-        text = strip_comments(chapter.read_text(errors="replace"))
+        text = strip_comments(chapter.read_text(encoding="utf-8", errors="replace"))
         preamble: list[str] = []
         setup: list[str] = []
         seen: set[str] = set()
@@ -416,7 +416,7 @@ def main() -> int:
                 }
             target = out / chapter.stem.replace("pgfmanual-en-", "")
             target.mkdir(parents=True, exist_ok=True)
-            (target / f"{n:03}.tex").write_text(doc)
+            (target / f"{n:03}.tex").write_text(doc, encoding="utf-8")
             written += 1
             if args.limit and written >= args.limit:
                 print(f"{written} documents, {skipped} skipped ({args.out})")

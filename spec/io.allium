@@ -26,6 +26,32 @@
 -- Rules
 ------------------------------------------------------------
 
+rule AnErrorNamesTheContext {
+    when: AnErrorIsReported(it)
+
+    ensures:
+        -- `error` prints a period after the message and then calls
+        -- `show_context` (tex.web:1884); `\show` and `\showtokens` do the
+        -- same after their result.  The context is the current file line
+        -- (with the read position as the break) and, when it exists, the
+        -- innermost inserted token list.  An in-memory token stream has no
+        -- file context; it reports through the diagnostics API instead.
+        TheMessageEndsWithAPeriod(it)
+        TheFileContextIsOnTheTranscript(it)
+}
+
+rule AFileIsTracedInTheTranscript {
+    when: AFileIsOpened(it)
+
+    ensures:
+        -- start_input prints "(" and the file name (tex.web:10392); the file
+        -- is closed with ")" (tex.web:7572), and a file still open when the
+        -- run ends is closed with " )" by final_cleanup (tex.web:24386).  A
+        -- token list or a \scantokens buffer is not a file and is not named.
+        TheFileNameIsOnTheTranscript(it)
+        TheParenthesisIsOnTheTranscript(it)
+}
+
 rule AWritePrintsALine {
     when: AWriteIsExecuted(it)
 
@@ -223,11 +249,11 @@ rule ALineEndsAtACarriageReturnToo {
         TheFileUsesCarriageReturnsForItsLineEnds(stream)
 
     ensures:
-        -- A line ends at CR, LF, CRLF or LFCR alike (input_ln, tex.web:948).
-        -- The manual's EPS images carry classic-Mac line ends -- CR and no
-        -- LF -- and a reader that broke at LF only gave \read the whole
-        -- file as one line, so the `%%BoundingBox:` at the start of one was
-        -- never seen.
+        -- A line ends at CR, LF or CRLF (input_ln, tex.web:948); CRLF is one
+        -- line end, and an LF followed by a CR is two.  The manual's EPS
+        -- images carry classic-Mac line ends -- CR and no LF -- and a reader
+        -- that broke at LF only gave \read the whole file as one line, so the
+        -- `%%BoundingBox:` at the start of one was never seen.
         TheLineIsStoredUnexpanded(it, stream)
         TheNextLineIsStillThere(it, stream)
 }
@@ -246,8 +272,9 @@ rule AFileIsReadALineAtATime {
         -- "abc" gives the tokens a b c and a space.
         TheLineIsStoredUnexpanded(it, stream)
         TheNextLineIsStillThere(it, stream)
-        -- At the end of the file the control sequence is made empty and
-        -- \ifeof is true, so a loop can stop on it.
+        -- At the end of the file one more read returns the empty line TeX
+        -- appends to a read file, and only then is \ifeof true (read_open
+        -- becomes closed, tex.web:9508, 9765), so a loop can stop on it.
         TheEndOfTheFileEmptiesTheControlSequence(it, stream)
 }
 

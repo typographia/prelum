@@ -1,0 +1,7 @@
+\documentclass{article}
+\pagestyle{empty}
+\begin{document}
+\setbox0=\hbox{$a^2+\frac{b}{c}$}
+\message{MATH-OK [\the\wd0][\the\ht0][\the\dp0]}
+\shipout\vbox{\vrule width 20pt height 1pt}
+\end{document}

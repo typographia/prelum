@@ -61,7 +61,7 @@ def first_page(svg: pathlib.Path, scratch: pathlib.Path) -> pathlib.Path:
     reference is drawn from page one, so the page under test is cut out
     rather than handed over as two roots, which no rasteriser reads.
     """
-    text = svg.read_text(errors="replace")
+    text = svg.read_text(encoding="utf-8", errors="replace")
     if text.count("<svg") < 2:
         return svg
     start = text.find("<svg")
@@ -69,7 +69,7 @@ def first_page(svg: pathlib.Path, scratch: pathlib.Path) -> pathlib.Path:
     if start < 0 or end < 0:
         return svg
     page = scratch / "page-one.svg"
-    page.write_text(text[:start] + text[start : end + len("</svg>")])
+    page.write_text(text[:start] + text[start : end + len("</svg>", encoding="utf-8")])
     return page
 
 
@@ -158,7 +158,7 @@ def render_pdf(pdf: pathlib.Path, out: pathlib.Path, dpi: int, drawer: str = "po
 
 def page_box(svg: pathlib.Path) -> tuple[str, str, str]:
     """The `width` and `height` of an SVG's root element, and its viewBox."""
-    head = svg.read_text(errors="replace")[:2000]
+    head = svg.read_text(encoding="utf-8", errors="replace")[:2000]
     root = re.search(r"<svg\b[^>]*>", head, re.S)
     if not root:
         sys.exit(f"{svg}: no <svg> element")
@@ -182,7 +182,7 @@ def on_page(
     one number that says where its origin sits.
     """
     width, height, _ = page_box(ours)
-    text = reference.read_text(errors="replace")
+    text = reference.read_text(encoding="utf-8", errors="replace")
     start = text.index(">", text.index("<svg")) + 1
     end = text.rindex("</svg>")
     body = text[start:end]
@@ -464,11 +464,11 @@ def main() -> int:
         normalised = 0
         if reference is not None and args.inks is not None:
             text, normalised = printed_page_colours(
-                reference.read_text(errors="replace"), args.inks
+                reference.read_text(encoding="utf-8", errors="replace"), args.inks
             )
             if normalised:
                 reference = pathlib.Path(scratch) / "reference-printed.svg"
-                reference.write_text(text)
+                reference.write_text(text, encoding="utf-8")
         if args.reference_dvi is not None:
             render_dvi(args.reference_dvi, theirs, args.dpi)
         elif args.reference_pdf is not None:
@@ -503,8 +503,8 @@ def main() -> int:
     # That is the reference's gap, not our drawing.
     reference_gap = None
     if args.reference is not None and args.reference_dvi is None:
-        ours_text = args.ours.read_text(errors="replace")
-        theirs_text = args.reference.read_text(errors="replace")
+        ours_text = args.ours.read_text(encoding="utf-8", errors="replace")
+        theirs_text = args.reference.read_text(encoding="utf-8", errors="replace")
         if "<mask" in ours_text and "<mask" not in theirs_text:
             print(
                 f"SKIP {args.ours}: the reference has no <mask> "

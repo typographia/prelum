@@ -1,0 +1,9 @@
+\documentclass{article}
+\pagestyle{empty}
+\begin{document}
+\setbox0=\vbox{\begin{verbatim}
+hello verbatim
+\end{verbatim}}
+\message{VERBATIM-OK [\the\wd0][\the\ht0]}
+\shipout\vbox{\vrule width 20pt height 1pt}
+\end{document}

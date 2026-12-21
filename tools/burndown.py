@@ -38,7 +38,7 @@ def tests() -> set:
         for path in (ROOT / base).rglob("*.rs"):
             if "target" in path.parts:
                 continue
-            for line in path.read_text(errors="replace").splitlines():
+            for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
                 line = line.strip()
                 if line.startswith("fn "):
                     names.add(line[3:].split("(")[0].strip())

@@ -246,3 +246,20 @@ rule FontIntegersAreNotSavedByGroups {
 --     (tex.web:10784).  The primitives are a pair: assign_font_int reads a font
 --     identifier, an optional equals, and an integer, and writes one of the two
 --     fields.  Neither has a range check, and neither is saved by a group.
+
+
+-- pdfTeX's \letterspacefont (pdftex.web:17724-17793, 17819): copies an
+-- existing TFM font, widens every character by e/1000 em, shifts the ink
+-- right by half of that, appends `+e`/`-e` and `ls` to the name, and clears
+-- the ligature tags when the keyword `nolig` follows.
+
+rule ALetterspacedFontWidensItsCharacters {
+    when: ALetterspacedFontIsDeclared(it, source, amount)
+
+    requires:
+        true
+
+    ensures:
+        TheCopyWidensEveryCharacter(it, amount)
+        TheCopysGlyphsShiftRightByHalf(it, amount)
+}

@@ -43,7 +43,7 @@ def cached_verdict(marker: pathlib.Path, corpus: pathlib.Path) -> str | None:
     """
     if not marker.exists():
         return None
-    lines = marker.read_text().splitlines()
+    lines = marker.read_text(encoding="utf-8").splitlines()
     if not lines:
         return None
     if len(lines) > 1 and lines[1].strip() != str(corpus.resolve()):
@@ -78,7 +78,7 @@ def corpus_stamp(corpus: pathlib.Path) -> None:
         return
     tool = ROOT / "tools" / "pgf-corpus.py"
     ours = hashlib.sha256(tool.read_bytes()).hexdigest()[:16]
-    theirs = marker.read_text().strip()
+    theirs = marker.read_text(encoding="utf-8").strip()
     if theirs != ours:
         print(
             f"warning: {corpus} was extracted by a different pgf-corpus.py "
@@ -294,7 +294,7 @@ def main() -> int:
                         if real.returncode == 0:
                             verdict = name
                             break
-                    marker.write_text(f"{verdict}\n{args.corpus.resolve()}\n")
+                    marker.write_text(f"{verdict}\n{args.corpus.resolve()}\n", encoding="utf-8")
                 verdict = cached_verdict(marker, args.corpus) or "none"
                 if verdict == "none":
                     # No engine can set it, and that is a finding, not an

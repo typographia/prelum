@@ -1,0 +1,4 @@
+# TeX82 trip frontier floor: how many leading complaints from trip.log the
+# engine must reproduce in order.  Raise it when the port gains ground; the
+# tools/trip-compare.py frontier may not be lowered.
+frontier 72

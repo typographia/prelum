@@ -1,0 +1,7 @@
+\documentclass{article}
+\pagestyle{empty}
+\begin{document}
+\setbox0=\hbox to 50pt{\vrule width 10pt height 1pt\hfil\vrule width 20pt height 1pt}
+\message{BOXES-OK [\the\wd0][\the\ht0]}
+\shipout\vbox{\vrule width 20pt height 1pt}
+\end{document}

@@ -1,0 +1,23 @@
+% Expansion: \def, parameter text, \edef, \csname, \expandafter.
+\def\wrap#1{[#1]}
+\def\call{\wrap{x}}
+\edef\expanded{\call}
+\ifx\expanded\call
+    \errmessage{\string\edef\space did not expand the body}
+\fi
+% `\ifx` does not expand, so `\csname` is resolved through `\edef` first --
+% and `\name` must exist when the `\edef` runs, or the body is the token.
+\def\name{twice}
+\def\again{twice}
+\edef\bycsname{\csname name\endcsname}
+\ifx\bycsname\again \else
+    \errmessage{\string\csname\space did not find the macro}
+\fi
+\expandafter\def\csname made\endcsname{1}
+\def\probe{1}
+\ifx\made\probe \else
+    \errmessage{\string\expandafter\space did not reach the \string\def}
+\fi
+\message{CORPUS-OK}
+\vbox{\hrule width 10pt height 1pt}
+\end

@@ -1,0 +1,224 @@
+-- allium: 3
+-- Prelum M7 — the Lua ↔ engine boundary (\directlua).
+--
+-- Reference: LuaTeX's `tex`/`node` library surface as a document uses it
+-- (pgf's graph drawing: tex.box, node.copy_list, tex.print), and this
+-- engine's rule that a chunk cannot reach the eqtb directly.
+--
+-- A chunk runs once and reports what it wants done; the engine applies the
+-- report in the order the chunk wrote it.  The report is the whole contract:
+-- tokens go back into the input, box registers move through opaque handles,
+-- and every requested primitive becomes a definition.  Nothing else of the
+-- engine is visible to Lua, which is why the same chunk produces the same
+-- page and the same transcript on every machine.
+
+------------------------------------------------------------
+-- Entities
+------------------------------------------------------------
+
+entity Chunk {
+    text: String
+    other: Boolean          -- tex.write writes other characters
+    -- Where the bytes go: the input (what TeX reads next) or the transcript
+    -- (the log and the terminal).  tex.print/sprint/write write input;
+    -- texio.write/write_nl and io.write write the transcript.
+    destination: input | transcript
+}
+
+entity BoxMove {
+    register: Integer
+    handle: Integer
+}
+
+entity ChunkReport {
+    -- What the chunk wrote, in the order it wrote it.
+    chunks: List<Chunk>
+    -- The box moves it asked for, in the order it asked.
+    boxes: List<BoxMove>
+    -- The primitives tex.enableprimitives asked for, as (prefix, name).
+    primitives: List<PrimitiveRequest>
+}
+
+entity PrimitiveRequest {
+    prefix: String
+    name: String
+}
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule AChunkGoesWhereItWasWritten {
+    when: ADirectLuaIsRead(engine, source)
+
+    ensures:
+        -- A chunk written for the input is read by TeX next; a chunk
+        -- written for the transcript is appended to the log and shown on
+        -- the terminal, and is never read as input.  Logging is a report,
+        -- not a side channel: the order within each destination is the
+        -- order it was written.
+        for chunk in TheChunksOf(engine, source) where chunk.destination = input:
+            TheInputHolds(engine, chunk.text)
+        for chunk in TheChunksOf(engine, source) where chunk.destination = transcript:
+            TheTranscriptHolds(engine, chunk.text)
+}
+
+rule AChunkIsRunOnce {
+    when: ADirectLuaIsRead(engine, source)
+    for chunk in TheChunksOf(engine, source):
+        ensures: TheChunkIsEvaluatedInTheInterpretersState(chunk)
+}
+
+rule AChunksWritesKeepTheirOrder {
+    when: ADirectLuaIsRead(engine, source)
+
+    ensures:
+        -- tex.print writes a line per argument, tex.sprint writes them
+        -- adjacent, tex.write writes other characters; the engine reads
+        -- back exactly the bytes in the order they were written.  Two
+        -- chunks in one \directlua share a state, and the order across
+        -- them is the order of their writes.
+        for chunk in TheChunksOf(engine, source) where chunk.destination = input:
+            chunk.other implies TheCharactersAreOther(engine, chunk.text)
+            not chunk.other implies TheCharactersAreInput(engine, chunk.text)
+}
+
+rule ABoxReadHandsOutAHandle {
+    when: ABoxRegisterIsRead(engine, register, handle)
+
+    ensures:
+        -- The eqtb is the engine's, so a chunk sees an opaque handle and
+        -- the read is reported; the engine owns the node list.
+        NoNodeListIsVisibleToLua(engine, register)
+        for moved in TheBoxMovesOf(engine) where moved.register = register:
+            TheReadIsReported(engine, moved.register, moved.handle)
+}
+
+rule ABoxWriteReplacesTheRegister {
+    when: ABoxRegisterIsWritten(engine, register, handle)
+
+    ensures:
+        -- Writing a handle puts the engine's box back; writing nil clears
+        -- the register.  A chunk cannot synthesize a node list it was not
+        -- given, which is the read-only mirror rule.
+        for moved in TheBoxMovesOf(engine) where moved.register = register:
+            TheRegisterHoldsTheEnginesBox(engine, moved.register, moved.handle)
+}
+
+rule ASetBoxTakesAHandle {
+    when: ASetBoxIsCalled(engine, register, handle)
+
+    ensures:
+        -- `tex.setbox(n, h)` is `tex.box[n] = h`: the register takes the
+        -- engine's box through the handle protocol, and the move is
+        -- reported like any other write.
+        for moved in TheBoxMovesOf(engine) where moved.register = register:
+            TheRegisterHoldsTheEnginesBox(engine, moved.register, moved.handle)
+}
+
+rule AGetBoxReturnsAHandle {
+    when: AGetBoxIsCalled(engine, register)
+
+    ensures:
+        -- `tex.getbox(n)` is `tex.box[n]`: an opaque handle for the
+        -- register's contents, and the read is reported.  A chunk still
+        -- cannot synthesize a node list it was not given.
+        NoNodeListIsVisibleToLua(engine, register)
+        for moved in TheBoxMovesOf(engine) where moved.register = register:
+            TheReadIsReported(engine, moved.register, moved.handle)
+}
+
+rule AnEnablePrimitivesBecomesADefinition {
+    when: APrimitiveIsRequested(engine, prefix, name)
+
+    ensures:
+        -- tex.enableprimitives defines \<prefix><name>; the name goes to
+        -- the engine, which owns the eqtb.
+        for request in ThePrimitiveRequestsOf(engine) where request.prefix = prefix:
+            ThePrimitiveIsDefined(engine, request.prefix, request.name)
+}
+
+rule AMachineReadIsRecordedAndReplayed {
+    when: AMachineFactIsRead(it, name)
+
+    ensures:
+        -- A fresh run reads the machine -- the clock, the time, the
+        -- environment -- and records the value in the transcript, so a run
+        -- that depended on its machine says what it saw (ARCH-TODO section
+        -- 4).  A replay is the same snapshot direction: primed reads are
+        -- what a chunk gets.  A read answered from the record is recorded
+        -- again, so the replay's transcript is the record's transcript --
+        -- which is what makes "record, replay, compare" a check.
+        for read in TheMachineReadsOf(engine):
+            TheTranscriptRecords(read.name, read.value)
+        AReplayAnswersFromTheRecord(engine)
+}
+
+rule ATokenRegisterIsReadAndWritten {
+    when: ATokenRegisterIsUsed(it, register)
+
+    ensures:
+        -- A read is a value inside the chunk, so the engine hands the
+        -- registers over before the chunk runs (an unassigned register reads
+        -- as the empty string, the way it prints as nothing).  A write is a
+        -- request: the engine reads the text the way `\toks<n>={text}` would,
+        -- with the catcodes in force, once the chunk is done.
+        for read in TheTokenReadsOf(engine):
+            TheValueIsTheSnapshots(read.register, read.text)
+        for write in TheTokenWritesOf(engine):
+            TheRegisterHoldsTheText(engine, write.register, write.text)
+}
+
+rule AFileReadGoesThroughTheHostsRoots {
+    when: AFileIsOpened(it, name)
+
+    ensures:
+        -- `io.open`, `io.lines` and `loadfile` resolve a name through the
+        -- roots the run was given, and nothing else: a path outside them is
+        -- not found, and no chunk reads the machine's filesystem directly
+        -- (ARCH-TODO section 4).  A write is refused: this engine opens
+        -- files read-only.
+        for read in TheFileReadsOf(engine):
+            read.inside_the_roots implies TheBytesAreTheHosts(read.bytes)
+            not read.inside_the_roots implies TheFileIsNotFound(read.name)
+}
+
+rule AChunkCannotReachTheEqtb {
+    when: ADirectLuaIsRead(engine, source)
+
+    ensures:
+        -- No assignment a chunk makes is visible to TeX except through a
+        -- Chunk or a BoxMove.
+        for report in TheReportsOf(engine):
+            TheOnlyEffectsAreTheReport(engine, report.chunks, report.boxes, report.primitives)
+}
+
+rule ARaisedChunkIsADiagnostic {
+    when: TheChunkRaises(engine, message)
+
+    ensures:
+        -- A runtime or syntax error is a diagnostic naming \directlua and
+        -- the line; the run continues the way TeX continues after an
+        -- error, and it is never a panic.
+        TheEngineReportsTheMessage(engine, message)
+}
+
+------------------------------------------------------------
+-- Deferred: the node mirror
+------------------------------------------------------------
+
+-- ARCH-TODO §1: a chunk may read a node list through ids and copy it, but a
+-- write stays a copy of the engine box.  The rules land with their tests,
+-- not before (TODO.md, "The `node` library, as a read-only mirror").
+deferred NodeMirror -- see: TODO.md
+
+------------------------------------------------------------
+-- Invariants
+------------------------------------------------------------
+
+invariant TheReportIsDeterministic {
+    for report in ChunkReport:
+        -- Same input, same report: nothing in the boundary reads the
+        -- clock, the locale or the environment.
+        report.chunks = TheChunksOfTheSameInput(report)
+}

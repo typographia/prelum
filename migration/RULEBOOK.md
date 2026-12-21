@@ -67,19 +67,27 @@ sentence yourself.
 | Panics | **forbidden** on document input | a bad document produces diagnostics, not a crash. `expect()` is for violated internal invariants, with a message that says which |
 | Errors | values (`Result` or a diagnostic sink), never exceptions | spec §7.4; the `--strict` / `--continue` split needs both to be representable |
 
-### The one named crate: `mlua`
+### The one named crate: `piccolo`
 
-`mlua`, with a vendored Lua 5.4, is allowed in `prelum-lua` and nowhere else.
-It is behind the `lua` feature and declared for native targets only: it links a
-C library, so the crate compiles on `wasm32` without it and `Lua::run` reports
-`Error::Unavailable`.  Nothing in the engine depends on it — `\directlua` goes
-through the `LuaSource` trait, which the CLI implements — so the engine's own
-dependency graph is unchanged.
+`piccolo`, a stackless Lua VM in pure Rust, is allowed in `prelum-lua` and
+nowhere else.  It is behind the `lua` feature and builds on every target,
+`wasm32` included, because it links no C library.  Nothing in the engine
+depends on it — `\directlua` goes through the `LuaSource` trait, which the
+CLI implements — so the engine's own dependency graph is unchanged.
 
-Why an exception at all: a LuaTeX document runs chunks that are not TeX (pgf's
-`graphdrawing` is Lua), and writing a Lua interpreter is a project of its own
-with no TeX semantics to be faithful to.  This is the only place where "reuse
-the crate" wins over "write it".
+It carries one local patch, kept in `vendor/piccolo` and marked
+`PRELUM PATCH`: a string indexes the `string` library the way Lua's string
+metatable does, because pgf's graph drawing reads vertex lists with
+`s:sub(1, 1)`.  Everything else the VM lacks that a document expects is
+library code -- `string.find/match/gmatch/gsub/format/rep`, `os`, `utf8`,
+`load` -- and lives in `crates/prelum-lua/src/{pattern,format,stdlib}.rs`
+rather than in the VM.  A patch added to the VM must be one the VM cannot
+express as a library, or it is in the wrong file.
+
+Why an exception at all: a LuaTeX document runs chunks that are not TeX
+(pgf's `graphdrawing` is Lua), and writing a Lua interpreter is a project of
+its own with no TeX semantics to be faithful to.  This is the only place
+where "reuse the crate" wins over "write it".
 
 ## 3. Constructs with no equivalent — one canonical mapping each
 

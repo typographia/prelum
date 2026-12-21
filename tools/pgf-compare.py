@@ -143,7 +143,7 @@ def ensure_format(fmt: pathlib.Path) -> None:
 
 
 def inputs() -> list[pathlib.Path]:
-    """The TeX input trees, in search order.
+    r"""The TeX input trees, in search order.
 
     The corpus is extracted from the manual that ships with the pgf checkout
     in `refs/`, and that checkout is newer than the release in TeX Live: it
@@ -236,7 +236,7 @@ def one(tex: pathlib.Path, fmt: pathlib.Path, work: pathlib.Path) -> str | None:
         d = work / side
         d.mkdir(parents=True, exist_ok=True)
         copy = d / tex.name
-        copy.write_text(tex.read_text())
+        copy.write_text(tex.read_text(encoding="utf-8"))
         for shared in ("plots", "images"):
             link = d / shared
             if not link.exists() and (manual / shared).is_dir():

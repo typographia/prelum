@@ -16,12 +16,22 @@
 --
 -- Not modelled here, and specified in prose instead:
 --   * the paragraph and page builders that execute the lists;
---   * \everyjob, which is read when a job starts;
 --   * \errhelp, which only an error message reads.
 
 ------------------------------------------------------------
 -- Rules
 ------------------------------------------------------------
+
+rule AnEveryJobRunsWhenTheRunStarts {
+    when: JobStarts(it)
+
+    ensures:
+        -- `main_control` opens with `if every_job<>null then
+        -- begin_token_list(every_job,every_job_text)` (tex.web:20041), so a
+        -- format's `\everyjob` runs before the document and only once: it is
+        -- read at the one entry to `main_control` a process makes.
+        TheEveryJobListRunsOnce(it)
+}
 
 rule ATokenParameterTakesABracedList {
     when: TokenParameterAssigned(it, p, list)

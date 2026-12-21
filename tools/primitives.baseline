@@ -271,13 +271,3 @@ xtoksapp
 xtokspre
 
 # e-TeX and TeXXeT extras not scheduled
-beginL
-beginR
-endL
-endR
-letterspacefont
-pagediscards
-savinghyphcodes
-savingvdiscards
-showgroups
-splitdiscards

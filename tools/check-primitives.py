@@ -45,9 +45,9 @@ ALIASED = re.compile(r'\(b"([A-Za-z@]+)"(?:\.as_slice\(\))?,\s*Primitive::')
 
 def implemented() -> set:
     """Every command name the engine has a primitive meaning for."""
-    names = set(NAMED.findall(EQTB.read_text()))
+    names = set(NAMED.findall(EQTB.read_text(encoding="utf-8")))
     for path in (ROOT / "crates" / "prelum-expand" / "src").rglob("*.rs"):
-        text = path.read_text(errors="ignore")
+        text = path.read_text(encoding="utf-8", errors="ignore")
         names |= set(INTERNED.findall(text))
         names |= set(ALIASED.findall(text))
     return names
@@ -60,7 +60,7 @@ def reference() -> dict:
         path = REFS / name
         if not path.exists():
             continue
-        found[label] = set(pattern.findall(path.read_text(errors="ignore")))
+        found[label] = set(pattern.findall(path.read_text(encoding="utf-8", errors="ignore")))
     return found
 
 
@@ -69,7 +69,7 @@ def read_baseline() -> set:
         return set()
     return {
         line.strip()
-        for line in BASELINE.read_text().splitlines()
+        for line in BASELINE.read_text(encoding="utf-8").splitlines()
         if line.strip() and not line.startswith("#")
     }
 

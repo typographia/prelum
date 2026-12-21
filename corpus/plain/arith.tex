@@ -1,0 +1,21 @@
+% Registers and arithmetic: \count, \multiply, \divide, \dimen, \advance.
+\count0=6 \count1=7
+\count2=\count0 \multiply\count2 by \count1
+\ifnum\count2=42 \else
+    \errmessage{6*7 came out as \the\count2}
+\fi
+\count3=100 \divide\count3 by 7
+\ifnum\count3=14 \else
+    \errmessage{100/7 rounded to \the\count3, not 14}
+\fi
+% 1in is not 72.27pt exactly in scaled points (72.27pt = 4736747.52sp is
+% truncated), so the sum is compared with the same sum, not with a decimal.
+\dimen0=1in \advance\dimen0 by 2pt
+\dimen1=1in \advance\dimen1 by 2pt
+\ifdim\dimen0=\dimen1 \else
+    \errmessage{1in+2pt is not itself: \the\dimen0}
+\fi
+\ifdim\dimen0=72.27pt \errmessage{1in equals 72.27pt: the truncation is wrong}\fi
+\message{CORPUS-OK}
+\vbox{\hrule width \dimen0 height 1pt}
+\end

@@ -1,0 +1,8 @@
+\documentclass{article}
+\pagestyle{empty}
+\begin{document}
+\TeXXeTstate=1
+\setbox0=\hbox{\beginL\vrule width 10pt height 1pt\endL\vrule width 20pt height 1pt}
+\message{SPECIALS-OK [\the\wd0][\the\ht0]}
+\shipout\vbox{\vrule width 20pt height 1pt}
+\end{document}

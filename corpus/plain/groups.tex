@@ -1,0 +1,12 @@
+% The group stack: \showgroups inside a brace and inside a box, and
+% \aftergroup carrying a token past a group's end.
+\showgroups
+{\showgroups}
+\def\marker{set}
+\begingroup \def\marker{changed} \aftergroup\showgroups \endgroup
+\ifx\marker\marker\else
+    \errmessage{the group leaked its definition}
+\fi
+\message{CORPUS-OK}
+\vbox{\hrule width 5pt height 5pt}
+\end

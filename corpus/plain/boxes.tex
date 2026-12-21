@@ -1,0 +1,8 @@
+% Boxes and rules: the document's content is a rule, so the SVG carries a
+% rectangle without needing a font.
+\setbox0=\hbox{\vrule width 3pt height 4pt depth 1pt}
+\setbox2=\hbox to 30pt{\copy0\hfil\copy0}
+\ht2=5pt \dp2=1pt
+\box2
+\message{CORPUS-OK}
+\end

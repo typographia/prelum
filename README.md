@@ -19,7 +19,7 @@ crates/prelum-font/     L2: the metrics trait over TFM and OpenType
 crates/prelum-font-otf/ L2: OpenType metrics, MATH and XDV glyphs
 crates/prelum-shape/    L3: native words set by the shaper
 crates/prelum-type1/    L2: Type1 programs, eexec and charstring outlines
-crates/prelum-lua/      M7: Lua for the LuaTeX personality (`lua`, native only)
+crates/prelum-lua/      M7: Lua for the LuaTeX personality (`piccolo`, all targets)
 crates/prelum-box/      L2: nodes, dimensions and glue setting
 crates/prelum-hyphen/   L2: hyphenation patterns and exceptions
 crates/prelum-par/      M1: Knuth-Plass line breaking and the paragraph
@@ -28,9 +28,12 @@ crates/prelum-scene/    M1: a page as a flat list of drawing ops
 crates/prelum-svg/      M1: the SVG writer, scene in and bytes out
 crates/prelum-woff2/    M1: the embedded font, Type1 outlines as WOFF2
 crates/prelum-cli/      the `prelum` binary
+vendor/piccolo/         the Lua VM, with the one `PRELUM PATCH` (string metatable)
 spec/                   Allium specifications, one per module
 migration/RULEBOOK.md   how WEB-Pascal is translated; read before writing code
 tools/                  spec coverage, gates and profilers
+TODO.md                 the gap to a TeX/LaTeX family run, one item per gap
+ARCH-TODO.md            the decisions those gaps share
 ```
 
 ```sh
@@ -39,9 +42,12 @@ cd prelum
 cargo test --workspace
 cargo run -p prelum-cli --features lua -- a.tex --lua   # \directlua runs
 allium check spec/lexer.allium                          # specification diagnostics
+tools/gates.py                                          # every gate, one exit code
 tools/pgf-vectors.py                                    # the vector gate
 tools/pgf-pixels.py                                     # the pixel gate
 tools/t3-pixels.py                                      # xetex against xelatex
+tools/latex-testfiles.py                                # the LaTeX2e .lvt/.tlg suite
+tools/pdftex-tests.py                                   # pdftexdir/tests + .test checks
 tools/quick-gate.sh                                     # the fast loop
 tools/profile.sh heap a.tex                             # heap flame graph (docs/09)
 ```

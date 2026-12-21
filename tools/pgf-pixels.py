@@ -174,7 +174,7 @@ def corpus_stamp(corpus: pathlib.Path) -> None:
         return
     tool = ROOT / "tools" / "pgf-corpus.py"
     ours = hashlib.sha256(tool.read_bytes()).hexdigest()[:16]
-    theirs = marker.read_text().strip()
+    theirs = marker.read_text(encoding="utf-8").strip()
     if theirs != ours:
         print(
             f"warning: {corpus} was extracted by a different pgf-corpus.py "
@@ -209,7 +209,7 @@ def cached_verdict(marker: pathlib.Path, key: str):
     """The verdict a previous run recorded for this key, or None."""
     if not marker.exists():
         return None
-    lines = marker.read_text().splitlines()
+    lines = marker.read_text(encoding="utf-8").splitlines()
     if len(lines) < 2 or lines[0] != key:
         return None
     return lines[1]
@@ -285,7 +285,7 @@ def main() -> int:
         message = re.sub(r"^(PASS|FAIL|SKIP) ", "", line)
         if check is not None and check.returncode == 0:
             passed += 1
-            marker.write_text(f"{key}\nPASS {line}\n")
+            marker.write_text(f"{key}\nPASS {line}\n", encoding="utf-8")
             if not args.quiet:
                 print(f"{tex.parent.name}/{stem} {line}")
             continue
@@ -397,7 +397,7 @@ def main() -> int:
             else:
                 verdict = f"FAIL — {message} -- {'; '.join(readings)}"
                 failed += 1
-        marker.write_text(f"{key}\n{verdict}\n")
+        marker.write_text(f"{key}\n{verdict}\n", encoding="utf-8")
         print(f"{tex.parent.name}/{stem} {verdict}")
 
     print(f"{passed}/{len(blocks)} pass, {failed} fail, {skipped} skipped")

@@ -1,0 +1,7 @@
+\documentclass{article}
+\pagestyle{empty}
+\begin{document}
+\setbox0=\vbox{\section{A heading}\label{sec:one}See \ref{sec:one}.}
+\message{ARTICLE-OK [\the\ht0][\the\wd0]}
+\shipout\vbox{\vrule width 20pt height 1pt}
+\end{document}

@@ -1,0 +1,9 @@
+% A format build feeds this file: it is compiled with `--format plain.fmt`,
+% so `\matrix` exists only if the dump/load round trip worked.
+\let\probe\matrix
+\ifx\probe\undefined
+    \errmessage{the plain format did not load: \string\matrix is undefined}
+\fi
+\message{CORPUS-OK}
+\vbox{\hrule width 20pt height 2pt}
+\end

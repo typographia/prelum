@@ -314,3 +314,31 @@ rule InterlineGlueKeepsTheBaselinesApart {
 -- P3. The passes.  TeX first tries \pretolerance with no hyphenation, then
 --     \tolerance with hyphenation, then \emergencystretch with the tolerance
 --     raised; a paragraph that still fails is set with overfull lines.
+
+
+-- TeX--XeT keeps the LR stack across lines (etex.ch:3838-3845): a formula or
+-- direction run that spans a break closes at the end of the line and opens
+-- again at the start of the next, so unboxing a line cannot hyphenate across
+-- formula material or lose a run's direction.
+
+rule ADirectionRunIsClosedAtEveryLineBoundary {
+    when: LineBrokenWithTextDirection(it, run)
+
+    requires:
+        true
+
+    ensures:
+        TheLineEndsWithTheClosingDirective(it)
+        TheNextLineOpensWithTheOpeningDirective(it)
+}
+
+rule AFormulaSpanningALineBreakOpensAndClosesWithMarkers {
+    when: FormulaSpansALineBreak(it)
+
+    requires:
+        true
+
+    ensures:
+        TheFormulaLineEndsWithEndM(it)
+        TheFormulaNextLineOpensWithBeginM(it)
+}

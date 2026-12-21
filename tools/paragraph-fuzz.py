@@ -145,7 +145,7 @@ def ensure_format(exe: pathlib.Path) -> pathlib.Path:
         fmt.unlink()
     fmt.parent.mkdir(parents=True, exist_ok=True)
     driver = fmt.parent / "plain-driver.tex"
-    driver.write_text("\\input plain\n\\dump\n")
+    driver.write_text("\\input plain\n\\dump\n", encoding="utf-8")
     run = subprocess.run(
         [exe, "-ini", driver, "--output-directory", fmt.parent,
          *map(str, SEARCH)],
@@ -166,7 +166,7 @@ def main() -> int:
     for index in range(count):
         source = f"{setup(rng)}\n{paragraph(rng)}\\par\n\\bye\n"
         document = ROOT / "target" / "paragraph-fuzz.tex"
-        document.write_text(source)
+        document.write_text(source, encoding="utf-8")
         run = subprocess.run(
             [exe, document, "-T", "dvi", "--output-directory", document.parent,
              "--format", fmt, *map(str, SEARCH)],

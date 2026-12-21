@@ -24,7 +24,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 REFS = ROOT.parent / "refs"
-TESTS = ROOT / "tools" / "refgate" / "tests"
+TESTS = ROOT / "tools" / "prelum-refgate" / "tests"
 
 # `tex.web:12439`, `dvitype.web:499`.  The name is the base name of the file.
 CITATION = re.compile(r"([A-Za-z0-9_.-]+)\.web:(\d+)")
@@ -43,13 +43,13 @@ def check_citations(spec: pathlib.Path) -> int:
     known = sources()
     resolved = 0
     missing = 0
-    for name, number in CITATION.findall(spec.read_text()):
+    for name, number in CITATION.findall(spec.read_text(encoding="utf-8")):
         path = known.get(f"{name}.web")
         if path is None:
             print(f"MISS {name}.web is not under {REFS}")
             missing += 1
             continue
-        count = len(path.read_text(errors="replace").splitlines())
+        count = len(path.read_text(encoding="utf-8", errors="replace").splitlines())
         if not 1 <= int(number) <= count:
             print(f"MISS {name}.web:{number}, but the file has {count} lines")
             missing += 1

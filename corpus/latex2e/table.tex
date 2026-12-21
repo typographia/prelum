@@ -1,0 +1,7 @@
+\documentclass{article}
+\pagestyle{empty}
+\begin{document}
+\setbox0=\hbox{\begin{tabular}{cc}\vrule width 3pt&\vrule width 4pt\\\vrule width 5pt&\vrule width 6pt\end{tabular}}
+\message{TABLE-OK [\the\wd0][\the\ht0]}
+\shipout\vbox{\vrule width 20pt height 1pt}
+\end{document}

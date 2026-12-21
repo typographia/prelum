@@ -126,8 +126,8 @@ def main() -> int:
     args = ap.parse_args()
     origin = tuple(float(v) for v in args.origin.split(","))
 
-    mine = points(args.ours.read_text(errors="replace"), (0.0, 0.0))
-    theirs = points(args.reference.read_text(errors="replace"), origin)
+    mine = points(args.ours.read_text(encoding="utf-8", errors="replace"), (0.0, 0.0))
+    theirs = points(args.reference.read_text(encoding="utf-8", errors="replace"), origin)
     if len(mine) != len(theirs):
         print(f"FAIL {args.ours.name}: {len(mine)} paths against {len(theirs)}")
         return 1

@@ -20,6 +20,39 @@
 -- Rules
 ------------------------------------------------------------
 
+-- A direction directive is e-TeX's `math_node` with an LR subtype
+-- (etex.ch:3880): it opens or closes a run of text whose direction is not
+-- the one in force.
+
+rule ADirectionDirectiveNeedsTheSwitch {
+    when: ADirectionDirectiveIsUsed(it, kind)
+
+    requires:
+        TheSwitchIsOff(it)
+
+    ensures:
+        -- With `\TeXXeTstate` not positive e-TeX reports `Improper \beginL`
+        -- (etex.ch:3873-3882) and appends nothing.
+        Reported(it, "Improper")
+        NoNodeIsAppended(it)
+}
+
+rule ADirectionDirectiveIsAMarker {
+    when: ADirectionDirectiveIsUsed(it, kind)
+
+    requires:
+        not TheSwitchIsOff(it)
+
+    ensures:
+        -- With the switch on, the directive appends a node that takes no
+        -- room, is not a breakpoint (a glue after it is not a legal
+        -- predecessor, as after a math node), and is printed by `\showbox`
+        -- in the order the document wrote it.  The writer reverses the run;
+        -- the list builder never reorders it.
+        ADirectionNodeIsAppended(it, kind)
+        TheListsOrderIsUnchanged(it)
+}
+
 rule AnHlistIsAsWideAsItsContents {
     when: HListPacked(it, list, NoTarget)
 

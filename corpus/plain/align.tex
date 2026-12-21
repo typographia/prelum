@@ -1,0 +1,11 @@
+% \halign: rows and cells of rules, no glyphs, so the alignment is checked
+% without a font.  A cell is restricted horizontal mode, so `\hrule` is a
+% mistake there (and the corpus proves it stays one) -- `\vrule` is the rule
+% an alignment can hold.
+\halign{
+    \vrule width 1pt height 4pt#\vrule width 1pt height 4pt&
+    \quad\vrule width 1pt height 4pt#\vrule width 1pt height 4pt\cr
+    \vrule width 3pt height 3pt&\vrule width 5pt height 3pt\cr
+}
+\message{CORPUS-OK}
+\end
