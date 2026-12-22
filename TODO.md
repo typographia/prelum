@@ -152,7 +152,7 @@ incremental cache/diff code yet.
   bytes, Lua memory — expand-owned), cover remaining planned cases
   (`expl3-code`, `library-decorations/076`, Lua `gd-*`), and host timing is
   noisy under shared load.
-- [ ] **PERF-02 — Determinism/hot-path cleanup.**
+- [x] **PERF-02 — Determinism/hot-path cleanup.**
   Replace static `AtomicU32` gradient/pattern ids in `prelum-svg` with
   per-writer ids; cache trace/debug env flags at construction; gate
   `format!("{group:?}")` in `push_group`; merge duplicate `absorb` checks;
@@ -185,6 +185,15 @@ incremental cache/diff code yet.
   `\pdfuniformdeviate`/`\pdfsetrandomseed` when a document never sets a seed
   (an explicit primitive request; Lua clock reads are already recorded).
   Verified: `etex_files` 10 tests, clippy `-D warnings`, locked wasm32 check.
+  *Status 2026-12-22 (final cleanup):* the default random table now seeds
+  with zero when first used instead of reading the host clock (a host can
+  still pick a stream through `\pdfsetrandomseed`; explicit-seed pdfTeX
+  vectors are unchanged), and `unseeded_random_state_is_deterministic`
+  checks repeatability plus the zero seed. No `AtomicU32` ids, clock reads
+  in normal expansion/layout, or per-token env reads remain in the engine;
+  pre-existing byte-identical repeat-render/digest tests gate determinism.
+  Verified: `etex_files` 11 tests, `prelum-expand` full release suite,
+  clippy `-D warnings`, locked wasm32 check; PERF-02 complete.
 - [x] **PERF-03 — Remove TFM deep clone per word.**
   Share TFM metrics (`Arc<Tfm>`/shared header + size/letterspace overlay) in
   `prelum-font-tfm`/`prelum-expand`; stop cloning `FontMetrics` in
