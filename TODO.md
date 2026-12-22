@@ -516,6 +516,16 @@ incremental cache/diff code yet.
   with an `Rc::ptr_eq` unit test; full prelum-input suite + wasm check pass.
   Remaining: pushback/lexer/scratch work in expander (owned by active W3
   edits).
+  *Status 2026-12-22 (single-token pushback):* `TokenLevel` now stores a
+  one-token level inline (`single: Option<Spanned>`) with a `list` fallback;
+  `Lexer::push_single_token`/`push_single_u_template` and
+  `Expander::push_back`/`push_deferred` use it, avoiding the per-back-input
+  one-element `Vec` allocation. Context snapshots materialize the list only
+  when read, and held-token accounting uses the combined length. New
+  `single_token_pushback_is_a_one_token_level` checks context frame, brace
+  align state, exhaustion and pop; input lexer 51 tests, expander interp 113
+  tests, clippy `-D warnings` pass. Remaining: lexer level reuse and
+  macro/argument scratch buffers.
 - [x] **PERF-07 — Paragraph breaker ownership and scratch reuse.**
   Owned-input `break_paragraph_owned`, lazy hyphenation clone, move nodes
   into lines instead of cloning, reuse scratch buffers; keep A11/A13/A14
