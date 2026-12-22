@@ -543,6 +543,14 @@ incremental cache/diff code yet.
   release suite passes (all targets), clippy `-D warnings` and locked wasm32
   check pass; trip/plain/fuzz behavior unchanged. Remaining: lexer level
   reuse (level/Tokens buffer pool) and explicit allocation/token counters.
+  *Status 2026-12-22 (token-list pool):* `Lexer` keeps at most 16 exhausted
+  token-list buffers (capacity <= 4096) and hands them back through
+  `take_token_buffer(capacity)`; popping a level recycles its list, and
+  macro expansion asks the lexer for its output buffer, so repeated calls
+  reuse allocations. `exhausted_token_lists_are_recycled` checks the pool;
+  input lexer 52 tests, expander interp 114, clippy and locked wasm checks
+  pass. Remaining: explicit `back_inputs`/allocation-per-token counters for
+  the PERF-06 gate.
 - [x] **PERF-07 — Paragraph breaker ownership and scratch reuse.**
   Owned-input `break_paragraph_owned`, lazy hyphenation clone, move nodes
   into lines instead of cloning, reuse scratch buffers; keep A11/A13/A14
