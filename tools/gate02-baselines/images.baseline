@@ -3,15 +3,15 @@
 # The gate fails on a failure not listed here and reports entries that now
 # pass so they are removed in the same change: this ledger may only shrink.
 # Provenance: re-recorded 2026-12-22 from the bounded J11 set (10 cases) with
-# a pdf-enabled Prelum CLI: 5 passed (special:psfile-eps, special:psfile-raw,
-# special:psfile-pdf, special:epsfile-eps, special:xdv-image), 5 known
-# failures:
-#   pdftex:jpgcopy/pdfimage/pdfobjfile/pdfreuse - missing pdfTeX image/PDF
-#     primitives (\pdfximage, \pdfrefximage, \pdflastximage, \pdfcompresslevel,
-#     \pdfobj, \pdfpageresources, ...)
+# a pdf-enabled Prelum CLI: 6 passed (special:psfile-eps, special:psfile-raw,
+# special:psfile-pdf, special:epsfile-eps, special:xdv-image, pdftex:pdfimage),
+# 4 known failures:
+#   pdftex:jpgcopy/pdfobjfile/pdfreuse - pdfTeX image/PDF primitives still
+#     record metadata without writing the image/object/compression output
+#     (\pdfximage, \pdfrefximage, \pdflastximage, \pdfcompresslevel, \pdfobj,
+#     \pdfpageresources, ...)
 #   special:xetex-picfile - \XeTeXpicfile is not implemented yet
 pdftex:jpgcopy
-pdftex:pdfimage
 pdftex:pdfobjfile
 pdftex:pdfreuse
 special:xetex-picfile

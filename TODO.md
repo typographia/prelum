@@ -2326,8 +2326,17 @@ incremental cache/diff code yet.
   wire the shape layout-tag queries into `prelum-expand`'s `\XeTeXOT*`
   primitives and font-spec shaping options, fix the expand everyjob/`\ifnum`
   branch, format/input-dir and LaTeX version alignment, unicode-math
-  capacity, and host lualatex metrics; J12 baseline still records 3 known
+  capacity,   and host lualatex metrics; J12 baseline still records 3 known
   xetex failures.  No expand/tools/baseline files were edited.
+  *Status 2026-12-22 (J11 image gate after PDF-output primitives):* Re-ran
+  `tools/image-corpus.py` with the pdf-enabled release CLI: `pdftex:pdfimage`
+  now passes, so the shrink-only ledger was re-recorded to 6 passed / 4 known
+  failures (`pdftex:jpgcopy`, `pdftex:pdfobjfile`, `pdftex:pdfreuse`,
+  `special:xetex-picfile`) and `tools/gate02-baselines/images.baseline` lost
+  the `pdftex:pdfimage` entry with updated provenance.  `gate02 --only
+  j11-images` passes (6 passed, 4 known); a separate snapshot run of
+  `j7-pdf-oracle`, `j9-lua-replay`, `j10-xdv-parity`,
+  `j13-incremental-replay` and `j14-fuzz` is 5 passed / 0 failed.
 - [ ] **GATE-03 — Microtype hooks/protrusion (A7) and package PDF features.**
   Protrusion/expansion behaviour, margin kern primitives, PDF microtype
   primitives after PDF writer; microtype matrix docs + pixel compare.
