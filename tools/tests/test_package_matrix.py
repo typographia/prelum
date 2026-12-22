@@ -256,6 +256,7 @@ class SelectionTest(unittest.TestCase):
             wrapper = (work / "pdflatex.ini").read_text(encoding="ascii")
             self.assertIn("\\input pdftexconfig.tex", wrapper)
             self.assertIn("\\input latex.ltx", wrapper)
+            self.assertNotIn("\\pdfoutput=0", wrapper)
             config = (work / "pdftexconfig.tex").read_text(encoding="ascii")
             self.assertIn("\\pdfpagewidth", config)
             self.assertEqual(
@@ -420,6 +421,21 @@ class LocatorTest(unittest.TestCase):
             resolution.input_dirs,
             tuple(sorted({base, english.parent, locale.parent}, key=str)),
         )
+
+
+class PrologueInputsTest(unittest.TestCase):
+    def test_tex_pro_directory_joins_the_input_path(self):
+        class FakeLocator:
+            def __init__(self, table):
+                self.table = table
+
+            def find(self, name):
+                return self.table.get(name)
+
+        prologue = pathlib.Path("/tex/dvips/base/tex.pro")
+        locator = FakeLocator({"tex.pro": prologue})
+        self.assertEqual(pm.prologue_input_dirs(locator), (prologue.parent,))
+        self.assertEqual(pm.prologue_input_dirs(FakeLocator({})), ())
 
 
 class RunCaseTest(unittest.TestCase):

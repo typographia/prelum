@@ -1116,6 +1116,42 @@ incremental cache/diff code yet.
   Wire PDF/image/graphics/text/font/link/annotation primitives to `prelum-pdf`
   and scene; shrink `tools/primitives.baseline`; gate with
   `tools/pdftex-tests.py` + per-primitive comparison to pdflatex.
+  *Status 2026-12-22 (matrix PDF primitives + scene whatsit pipeline):*
+  Implemented the 31 baseline primitives the pdftex matrix docs call:
+  `\pdfsave`, `\pdfrestore`, `\pdfsetmatrix`, `\pdfliteral`, `\pdfcolorstack`,
+  `\pdfcolorstackinit`, `\pdfdest`, `\pdfstartlink`, `\pdfendlink`,
+  `\pdfannot`, `\pdfoutline`, `\pdfcatalog`, `\pdfinfo`, `\pdfobj`,
+  `\pdfximage`, `\pdfrefximage`, `\pdflastobj`, `\pdflastannot`,
+  `\pdflastlink`, `\pdfretval`, `\pdflastximage`, `\pdflastximagepages`,
+  `\pdflastximagecolordepth`, `\pdffontexpand`, `\pdfnoligatures`,
+  `\pdffontsize`, `\pdflinkmargin`, `\pdfdestmargin`, `\pdfpagesattr`,
+  `\pdfpageattr`, `\pdfpageresources` (last four as masked DimenPar/ToksPar);
+  `tools/primitives.baseline` shrank by 31 to 207 known gaps, checker ok.
+  `prelum-box::pdf_whatsit` carries internal PDF save/restore/matrix/literal/
+  colorstack whatsits in `Node::Special` under a private NUL prefix so no new
+  `Node` variant reaches non-owned walkers; `prelum-expand` records PDF state
+  (`PdfState`: objects/catalog/info/ximage/font expansion/no-ligature maps)
+  and emits `DiagnosticKind::PdfBackend` errors; `prelum-scene` runs a
+  separate `pdf_gs` interpreter with PDF origin/CTM/no-ligature/color-stack
+  state and applies it to text/rule/color ops; `prelum-pdf` rounds colour
+  components to the shortest decimal that round-trips 8-bit values.  Remaining:
+  catalog/info/objects/outline/link/annot data is recorded only, not written
+  into PDF objects/annotations; `\pdfximage` records metadata only (no image
+  embedding); `\pdffontexpand`/`\pdfnoligatures` recorded not applied;
+  xform/refobj/fontattr/includechars/copyfont/xformname/ximagebbox and other
+  baseline names remain; PDF `/Widths` for unused codes in FirstChar..LastChar
+  still use Type1 program widths (reference uses TFM widths, rounded to one
+  decimal) and reference coordinate/stroke quantization differs slightly.
+  Regression tests: `crates/prelum-expand/tests/pdf_primitives.rs` (10 tests:
+  colorstack numbering/modes, `\pdffontsize`, object reserve/use/retval,
+  ximage geometry, font expansion clamping and error, no-ligatures, catalog/
+  info, margin dimens, whatsit building);
+  `crates/prelum-scene/tests/pdf_whatsit.rs` (3 tests: setmatrix/restore on
+  text, literal colour + colorstack push/pop on text colour, path colour).
+  Verified: `cargo test --release -p prelum-box -p prelum-expand
+  -p prelum-scene -p prelum-pdf`, clippy `--all-targets --no-deps -- -D
+  warnings`, locked wasm32 check, `python3 tools/check-layers.py` (0),
+  `python3 tools/check-primitives.py` (207 known gaps, nothing new).
 - [ ] **PDF-05 — Graphics/image engine path (B4/C6/J11).**
   PNG/JPEG/PDF inclusion, EPS/PS driver messages, UTF-8 filenames,
   `\XeTeXpicfile`/`\XeTeXpdffile` + XDV image opcode, image corpus gate.
@@ -1979,6 +2015,47 @@ incremental cache/diff code yet.
   trip 82 (floor updated).  Remaining: beamer vertical layout, hyperref link
   annotations, microtype panic, protrusion/PDF primitives, xetex/luatex
   format parity, and the known pixel hinting delta.
+  *Status 2026-12-22 (pdftex PDF-output mode):* Removed the format wrapper
+  `\pdfoutput=0` reset in `tools/package-matrix.py` (pdflatex.ini now loads
+  `pdftexconfig.tex` + `latex.ltx` only; wrapper test updated and
+  `python3 -m unittest tools.tests.test_package_matrix -v` passes).  With the
+  PDF primitives from PDF-04 and the scene whatsit pipeline, pdftex
+  `--compare log` is **10/10 passed** (amsmath, babel, beamer, book,
+  graphics, hyperref, memoir, microtype, protrusion, report); beamer no longer
+  hits the missing-primitive error loop.  Same-renderer PDF cross-check
+  (`prelum -T pdf` vs reference `pdftoppm -r 300 -hide-annotations` PIL diff):
+  **9/10 docs 0 differing pixels**, beamer 53 px residual (bbox
+  125..1489 x 517..1120, mostly bottom-right nav icons plus ~6 px near title;
+  investigating coordinate/stroke quantization; `prelum-pdf` colour rounding
+  fix reduced beamer from 1766 to 53 px).  Default `--compare both` still
+  fails all 10 pdftex cases by design because the matrix rasterizes our SVG
+  against the reference PDF (SVG-vs-PDF hinting); `corpus/packages/baseline.txt`
+  unchanged (still 31 failure ids).  Remaining: beamer residual px, PDF
+  metadata/annotation emission, Widths TFM fill, full etrip/trip/tools gates
+  after the wrapper change, and existing xetex/luatex blockers.  Verified:
+  touched-crate release tests, clippy `-D warnings`, locked wasm32 check,
+  `tools/check-layers.py` 0, `tools/check-primitives.py` 207 gaps; new
+  regression tests in `tests/pdf_primitives.rs` (10) and
+  `tests/pdf_whatsit.rs` (3).
+  *Status 2026-12-22 (beamer frametitle + integration gates):* Fixed the
+  driver-independent beamer frametitle split: `\unhcopy` in vertical mode now
+  backs the token up before `new_graf(true)` so `\everypar` sees the empty
+  paragraph list (the LaTeX 2027 paragraph hooks take the indent box out
+  first), and `\unvbox`/`\pagediscards`/`\splitdiscards` in horizontal mode
+  insert `\partoken` before the command so the `\par` macro and hooks run
+  before unboxing; `\char` and `\noboundary` in vertical mode take the same
+  back-input path (`crates/prelum-expand/tests/par.rs`, two new tests).
+  `tools/package-matrix.py` now passes the dvips `tex.pro` directory found by
+  `kpsewhich` to the input path (`prologue_input_dirs`, unit-tested), which
+  the DVI `ps:` path needs for pgf's `pgfe` rectangle helper. Integration
+  verification after the subagent stop: full `cargo test --release
+  --workspace --no-fail-fast` passes; `etrip` 3833 lines; `trip` 82 (floor
+  82); `tools` unittest 257; `check-layers` 0; `check-primitives` 207 gaps;
+  pdftex `package-matrix --compare log` 10/10; touched-crate clippy/wasm
+  clean; `prelum-webmap` citation lock re-blessed for four pdftex lines and
+  `tex.web:21108`. Remaining: beamer 53 residual PDF pixels (coordinate/
+  stroke/font-size quantization and `/Widths`), PDF metadata/annotation
+  output, and xetex/luatex blockers.
 - [ ] **GATE-02 — Opt-in LaTeX bundles and remaining reference gates.**
   `required/firstaid` (39 lvt), `required/latex-lab` (420 lvt, pdftex+luatex),
   `required/cyrillic`; J2 trip DVI, J7 PDF oracle, J9 LuaTeX corpus, J10 XDV,

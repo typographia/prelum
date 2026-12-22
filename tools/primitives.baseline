@@ -3,17 +3,10 @@
 # by hand as they are implemented, so the list only shrinks.
 
 # pdfTeX's PDF backend (M8)
-pdfannot
-pdfcatalog
-pdfcolorstack
-pdfcolorstackinit
 pdfcopyfont
-pdfdest
-pdfdestmargin
 pdfdraftmode
 pdfeachlinedepth
 pdfeachlineheight
-pdfendlink
 pdfendthread
 pdfescapehex
 pdfescapename
@@ -21,10 +14,8 @@ pdfescapestring
 pdffakespace
 pdffirstlineheight
 pdffontattr
-pdffontexpand
 pdffontname
 pdffontobjnum
-pdffontsize
 pdfforcepagebox
 pdfgamma
 pdfgentounicode
@@ -36,57 +27,36 @@ pdfimagehicolor
 pdfincludechars
 pdfinclusioncopyfonts
 pdfinclusionerrorlevel
-pdfinfo
 pdfinfoomitdate
 pdfinsertht
 pdfinterwordspaceoff
 pdfinterwordspaceon
-pdflastannot
 pdflastlinedepth
-pdflastlink
-pdflastobj
 pdflastxform
-pdflastximage
-pdflastximagecolordepth
-pdflastximagepages
-pdflinkmargin
-pdfliteral
 pdfmapfile
 pdfmapline
 pdfmovechars
 pdfnames
 pdfnobuiltintounicode
-pdfnoligatures
-pdfobj
 pdfomitcharset
 pdfomitinfodict
 pdfomitprocset
 pdfoptionalwaysusepdfpagebox
 pdfoptionpdfinclusionerrorlevel
 pdfoptionpdfminorversion
-pdfoutline
-pdfpageattr
 pdfpagebox
 pdfpageref
-pdfpageresources
-pdfpagesattr
 pdfpkmode
 pdfptexuseunderscore
 pdfpxdimen
 pdfrefobj
 pdfrefxform
-pdfrefximage
-pdfrestore
-pdfretval
 pdfrunninglinkoff
 pdfrunninglinkon
-pdfsave
-pdfsetmatrix
 pdfsnaprefpoint
 pdfsnapy
 pdfsnapycomp
 pdfspacefont
-pdfstartlink
 pdfstartthread
 pdfsuppressptexinfo
 pdfsuppresswarningdupdest
@@ -102,7 +72,6 @@ pdfunescapehex
 pdfuniqueresname
 pdfxform
 pdfxformname
-pdfximage
 pdfximagebbox
 
 # LuaTeX extras

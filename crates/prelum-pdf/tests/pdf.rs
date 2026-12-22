@@ -496,6 +496,17 @@ fn paths_keep_paint_geometry_and_graphics_state() {
 }
 
 #[test]
+fn a_colour_uses_the_shortest_decimal_that_round_trips_its_byte() {
+    let mut path = full_path(Paint::Fill);
+    if let Op::Path { colour, .. } = &mut path {
+        *colour = Colour::Rgb(173, 173, 224);
+    }
+    let (pdf, _) = write(&one_page(vec![path], 20 * PT, 20 * PT));
+    let text = String::from_utf8_lossy(&pdf);
+    assert!(text.contains("0.68 0.68 0.88 rg"), "{text}");
+}
+
+#[test]
 fn clips_wrap_their_contents_and_stay_balanced() {
     let scene = one_page(
         vec![

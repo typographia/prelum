@@ -599,18 +599,30 @@ fn matrix_string(matrix: [f64; 6]) -> String {
     )
 }
 
+fn colour_component(byte: u8) -> String {
+    let value = f64::from(byte) / 255.0;
+    for digits in 0..=3u32 {
+        let scale = 10f64.powi(i32::try_from(digits).unwrap_or(3));
+        let rounded = (value * scale).round() / scale;
+        if (rounded * 255.0).round().clamp(0.0, 255.0) as u8 == byte {
+            return format_number(rounded);
+        }
+    }
+    format_number(value)
+}
+
 fn colour_op(colour: Colour, stroke: bool) -> String {
     match colour {
         Colour::Gray(g) => format!(
             "{} {}\n",
-            format_number(f64::from(g) / 255.0),
+            colour_component(g),
             if stroke { "G" } else { "g" }
         ),
         Colour::Rgb(r, g, b) => format!(
             "{} {} {} {}\n",
-            format_number(f64::from(r) / 255.0),
-            format_number(f64::from(g) / 255.0),
-            format_number(f64::from(b) / 255.0),
+            colour_component(r),
+            colour_component(g),
+            colour_component(b),
             if stroke { "RG" } else { "rg" }
         ),
     }

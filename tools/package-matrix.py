@@ -968,6 +968,18 @@ def latex_inputs(
     return dirs
 
 
+def prologue_input_dirs(locator: PackageLocator) -> tuple[pathlib.Path, ...]:
+    """The dvips prologue directory, which pgf's `ps:` specials need.
+
+    A PostScript special in the DVI path is written against the names in
+    dvips's `tex.pro` (`a` for `moveto`, for instance).  Prelum's scene reads
+    those prologue files from the engine's input path, so the directory that
+    holds them has to be passed alongside the LaTeX packages.
+    """
+    found = locator.find("tex.pro")
+    return (found.parent,) if found is not None else ()
+
+
 def prepare_format_work(work: pathlib.Path) -> None:
     work.mkdir(parents=True, exist_ok=True)
     texsys = work / "texsys.cfg"
@@ -1008,9 +1020,6 @@ def format_source(
     content = (
         "% generated from pdftexconfig.tex + latex.ltx\n"
         "\\input pdftexconfig.tex\n"
-        "% Prelum does not implement pdfTeX's PDF-only output primitives yet;\n"
-        "% keep packages on the DVI driver path while retaining the page size.\n"
-        "\\pdfoutput=0\n"
         "\\input latex.ltx\n"
         "\\endinput\n"
     )
@@ -1346,7 +1355,14 @@ def main(argv: list[str] | None = None) -> int:
                 no_build_format=args.no_build_format,
                 lua=args.lua,
             )
-            fmt_inputs_base = tuple(latex_inputs(latex_dir, work, [SUPPORT]))
+            fmt_inputs_base = tuple(
+                dict.fromkeys(
+                    [
+                        *latex_inputs(latex_dir, work, [SUPPORT]),
+                        *prologue_input_dirs(locator),
+                    ]
+                )
+            )
             env = create_env()
             jobs = []
             for case, result, resolution, reference in runnable:
