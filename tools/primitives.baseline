@@ -3,10 +3,7 @@
 # by hand as they are implemented, so the list only shrinks.
 
 # pdfTeX's PDF backend (M8)
-pdfadjustinterwordglue
-pdfadjustspacing
 pdfannot
-pdfappendkern
 pdfcatalog
 pdfcolorstack
 pdfcolorstackinit
@@ -47,7 +44,6 @@ pdfinterwordspaceon
 pdflastannot
 pdflastlinedepth
 pdflastlink
-pdflastmatch
 pdflastobj
 pdflastxform
 pdflastximage
@@ -57,7 +53,6 @@ pdflinkmargin
 pdfliteral
 pdfmapfile
 pdfmapline
-pdfmatch
 pdfmovechars
 pdfnames
 pdfnobuiltintounicode
@@ -76,8 +71,6 @@ pdfpageref
 pdfpageresources
 pdfpagesattr
 pdfpkmode
-pdfprependkern
-pdfprotrudechars
 pdfptexuseunderscore
 pdfpxdimen
 pdfrefobj

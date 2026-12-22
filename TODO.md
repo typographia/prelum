@@ -2161,6 +2161,27 @@ incremental cache/diff code yet.
   shipout/output level-stack panic, xetex/luatex format `<everyjob>` data,
   and recording the microtype baseline once the engine moves.
 
+  *Status 2026-12-22 (pdfmatch, micro-typography primitives, level-stack hardening):*
+  `prelum-expand` now implements pdfTeX's `\pdfmatch`/`\pdflastmatch`
+  (bounded POSIX-ERE-style matcher with `icase`, `subcount`, captures and
+  `start->text`/`-1->` results) plus the integer switches
+  `\pdfadjustspacing`, `\pdfprotrudechars`, `\pdfadjustinterwordglue`,
+  `\pdfprependkern` and `\pdfappendkern`; `tools/primitives.baseline`
+  shrank by 7 entries (238 known gaps).  The output-routine cleanup no longer
+  pairs every group with a nest level (only group kinds that own a level pop
+  one) and `pop_level` keeps the base vertical level as an invariant, so an
+  unbalanced output routine reports diagnostics instead of panicking later in
+  `push_node`; new regression `rule_failure_unbalanced_output_routine_keeps_the_base_level`
+  plus `tests/pdfmatch.rs` (4 tests).  Probe: `microtype:pdftex --compare log`
+  now **passes** (log parity, up from a panic); `protrusion:pdftex` now loads
+  and differs only in the real margin-kern value (`lk=0.0pt` vs `-1.0pt`),
+  which remains the A7 protrusion work.  Verified: `cargo test --release -p
+  prelum-expand`, clippy `-D warnings`, wasm32 check, `tools/check-layers.py`
+  0, `tools/check-primitives.py` 238 known gaps nothing new, webmap citations
+  re-blessed.  Remaining: actual protrusion/expansion glyph-kern behaviour,
+  other microtype PDF primitives (`pdffontexpand`, `pdfcopyfont`, ...),
+  `\pdfoutput` PDF-mode default and pixel compare.
+
 ## Parallel workstreams (see `PLAN.md` for ownership matrix)
 
 Subagents may proceed in parallel only inside disjoint scopes:
