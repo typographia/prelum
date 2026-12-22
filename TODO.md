@@ -1002,6 +1002,14 @@ incremental cache/diff code yet.
   filenames (`github-0519`), input path semantics (`github-0414/0422`),
   missing trailing output (`tlb-clubpenalty`).  Gate: representative
   base/tools/graphics subsets; `cargo test -p prelum-expand`.
+  *Status 2026-12-22 (output subdirectories):* the CLI `FileSink` now creates
+  the parent directory of every written name, so `\filecontents` /
+  `\openout` names such as `testpath/testcls.cls` work instead of reporting
+  "I can't write". New `a_document_creates_a_subdirectory_for_openout`.
+  `latex-testfiles --bundle base --file github-0414,github-0422` now passes
+  `github-0414:pdftex`; the ledger shrank by one. Remaining: 0414 xetex is
+  blocked on the `\@@data@glyphtounicode` everyjob gap (GATE-03), 0422
+  transcript still differs, and 0519/clubpenalty subsets remain.
 - [x] **LATEX-07 — e-Trip transcript parity after ligature fix.**
   After line 94, the next gaps are kern subtype display
   (normal vs explicit: `\kern3.0` vs `\kern 3.0`, requiring a `Node::Kern`
