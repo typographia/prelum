@@ -335,11 +335,11 @@ fn a_rule_produces_a_valid_pdf() {
     assert!(has(&text, "(Prelum 0.0.1)"));
     assert!(!text.contains("/CreationDate"));
     assert!(!text.contains("/ModDate"));
+    assert!(!text.contains("1 0 0 -1 0 "));
     assert!(text.contains(&format!(
-        "1 0 0 -1 0 {} cm",
-        num(sp_to_bp(bp(792.0)))
+        "0 {} 9.96264 0.498132 re",
+        num(sp_to_bp(bp(792.0)) - sp_to_bp(PT) - sp_to_bp(PT / 2))
     )));
-    assert!(text.contains("0 0.996264 9.96264 0.498132 re"));
     assert!(text.contains("\nf\n"));
     assert!(text.contains("/Length "));
 }
@@ -440,13 +440,14 @@ fn a_multi_page_scene_writes_a_page_tree() {
             num(sp_to_bp(bp(300.0)))
         )
     ));
+    assert!(!text.contains("1 0 0 -1 0 "));
     assert!(text.contains(&format!(
-        "1 0 0 -1 0 {} cm",
-        num(sp_to_bp(bp(50.0)))
+        "0 {} 0.996264 0.996264 re",
+        num(sp_to_bp(bp(50.0)) - sp_to_bp(PT))
     )));
     assert!(text.contains(&format!(
-        "1 0 0 -1 0 {} cm",
-        num(sp_to_bp(bp(300.0)))
+        "0 {} 0.996264 0.996264 re",
+        num(sp_to_bp(bp(300.0)) - sp_to_bp(PT))
     )));
     assert_eq!(compact(&text).matches("/Type/Page").count(), 3);
 }
@@ -466,7 +467,10 @@ fn paths_keep_paint_geometry_and_graphics_state() {
     assert!(has(&text, "/ca 0.5"));
     assert!(has(&text, "/CA 0.5"));
     assert!(has(&text, "/BM /Screen"));
-    assert!(text.contains("9.96264 4.98132 l\nh\nS"));
+    assert!(text.contains(&format!(
+        "9.96264 {} l\nh\nS",
+        num(sp_to_bp(20 * PT) - sp_to_bp(5 * PT))
+    )));
     assert_eq!(report.shadings, 0);
 
     let scene = one_page(vec![full_path(Paint::Eofill)], 20 * PT, 20 * PT);
@@ -492,7 +496,7 @@ fn paths_keep_paint_geometry_and_graphics_state() {
     );
     let (pdf, _) = write(&turned);
     let text = String::from_utf8_lossy(&pdf);
-    assert!(text.contains("0 1 -1 0 2 3 cm"));
+    assert!(text.contains("0 -1 1 0 -7.96264 6.96264 cm"));
 }
 
 #[test]
@@ -540,7 +544,7 @@ fn clips_wrap_their_contents_and_stay_balanced() {
     let (pdf, _) = write(&scene);
     let text = String::from_utf8_lossy(&pdf);
     assert!(text.contains("W* n"));
-    assert!(text.contains("q\n0 0 m\n3.985056 0 l\n3.985056 3.985056 l\nh\nW* n\n"));
+    assert!(text.contains("q\n0 9.96264 m\n3.985056 9.96264 l\n3.985056 5.977584 l\nh\nW* n\n"));
     assert_eq!(
         text.lines().filter(|line| *line == "q").count(),
         text.lines().filter(|line| *line == "Q").count()
@@ -573,7 +577,7 @@ fn a_group_is_a_form_xobject_with_opacity() {
     assert!(has(&text, "/CS /DeviceRGB"));
     assert!(has(&text, "/I true"));
     assert!(has(&text, "/BBox ["));
-    assert!(text.contains("1 0 0 1 2 3 cm"));
+    assert!(text.contains("1 0 0 1 2 -3 cm"));
     assert!(text.contains(" Do"));
     assert!(text.contains("/GS1 gs"));
     assert!(has(&text, "/ca 0.5"));
@@ -614,7 +618,7 @@ fn a_mask_is_a_soft_mask_form() {
     assert!(has(&text, "/S /Luminosity"));
     assert!(has(&text, "/G "));
     assert!(has(&text, "/BC [0 0 0]"));
-    assert!(has(&text, "/Matrix [1 0 0 1 5 6]"));
+    assert!(has(&text, "/Matrix [1 0 0 1 5 -6]"));
     assert!(has(&text, "/Group"));
     assert!(text.contains("/GS1 gs"));
     assert!(has(&text, "/SMask <<"));
@@ -1085,7 +1089,7 @@ fn linear_and_radial_shadings_are_written() {
     assert_eq!(report.shadings, 1);
     assert!(has(&text, "/ShadingType 2"));
     assert!(has(&text, "/ColorSpace /DeviceRGB"));
-    assert!(has(&text, "/Coords [0 0 9.96264 0]"));
+    assert!(has(&text, "/Coords [0 19.92528 9.96264 19.92528]"));
     assert!(has(&text, "/FunctionType 2"));
     assert!(has(&text, "/Extend [true true]"));
     assert!(text.contains("/Sh1 sh"));
@@ -1108,11 +1112,14 @@ fn linear_and_radial_shadings_are_written() {
     let text = String::from_utf8_lossy(&pdf);
     assert_eq!(report.shadings, 1);
     assert!(has(&text, "/ShadingType 3"));
-    assert!(has(&text, "/Coords [0 0 0 4.98132 4.98132 4.98132]"));
+    assert!(has(
+        &text,
+        "/Coords [0 19.92528 0 4.98132 14.94396 4.98132]"
+    ));
     assert!(has(&text, "/Extend [true false]"));
     assert!(has(&text, "/FunctionType 3"));
     assert!(has(&text, "/Bounds [0.5]"));
-    assert!(text.contains("2 0 0 2 0 0 cm"));
+    assert!(text.contains("2 0 0 2 0 -19.92528 cm"));
     assert!(text.contains("/Sh1 sh"));
 }
 
@@ -1174,13 +1181,10 @@ fn a_tiling_pattern_is_embedded_as_a_coloured_pattern() {
     assert!(has(&text, "/PatternType 1"));
     assert!(has(&text, "/PaintType 1"));
     assert!(has(&text, "/TilingType 1"));
-    assert!(has(&text, "/BBox [0 0 0.996264 0.996264]"));
+    assert!(has(&text, "/BBox [0 18.929016 0.996264 19.92528]"));
     assert!(has(&text, "/XStep 0.996264"));
     assert!(has(&text, "/YStep 0.996264"));
-    assert!(has(
-        &text,
-        &format!("/Matrix [1 0 0 -1 0 {}]", num(sp_to_bp(20 * PT)))
-    ));
+    assert!(has(&text, "/Matrix [1 0 0 1 0 0]"));
     assert!(text.contains("/Pattern cs"));
     assert!(text.contains("/P1 scn"));
     assert!(text.contains(&format!("{} w", num(sp_to_bp(PT / 10)))));
@@ -1202,15 +1206,12 @@ fn text_is_drawn_as_glyph_outlines() {
     assert!(text.contains("0 g\n"));
     let pen_x = sp_to_bp(2 * PT + PT / 2);
     let baseline = sp_to_bp(3 * PT - PT / 4);
-    assert!(text.contains(&format!(
-        "{} {} m",
-        num(pen_x),
-        num(baseline)
-    )));
+    let page_top = sp_to_bp(20 * PT);
+    assert!(text.contains(&format!("{} {} m", num(pen_x), num(page_top - baseline))));
     assert!(text.contains(&format!(
         "{} {} l",
         num(pen_x + sp_to_bp(PT)),
-        num(baseline)
+        num(page_top - baseline)
     )));
     assert!(text.contains("f\n"));
     assert!(!text.contains("/Subtype /Type1"));
@@ -1225,7 +1226,7 @@ fn text_is_drawn_as_glyph_outlines() {
     });
     let (pdf, _) = write(&scene);
     let text = String::from_utf8_lossy(&pdf);
-    assert!(text.contains("1 0 0 1 1 2 cm"));
+    assert!(text.contains("1 0 0 1 1 -2 cm"));
     assert!(text.contains("f\n"));
 }
 
@@ -1274,16 +1275,14 @@ fn an_unterminated_scene_is_an_error() {
 }
 
 #[test]
-fn the_page_flip_uses_the_big_point_scale() {
+fn pages_use_big_point_coordinates_without_a_page_flip() {
     assert_eq!(sp_to_bp(PT), 0.996264);
     assert_eq!(sp_to_bp(72 * PT), 71.731009);
     let scene = one_page(Vec::new(), bp(612.0), bp(792.0));
     let (pdf, _) = write(&scene);
     let text = String::from_utf8_lossy(&pdf);
-    assert!(text.contains(&format!(
-        "1 0 0 -1 0 {} cm",
-        num(sp_to_bp(bp(792.0)))
-    )));
+    assert!(has(&text, "/MediaBox [0 0 612 792]"));
+    assert!(!text.contains("1 0 0 -1 0 "), "the page has no global flip");
 }
 
 #[test]
@@ -1455,6 +1454,28 @@ fn synthetic_library() -> Library {
     library
 }
 
+/// A font provider whose TFM metrics answer for codes the scene did not draw.
+struct MetricFonts {
+    library: Library,
+    widths: Vec<(u32, f64)>,
+}
+
+impl Fonts for MetricFonts {
+    fn outline(&self, font: &Font, code: u32) -> Option<Path> {
+        <Library as Fonts>::outline(&self.library, font, code)
+    }
+
+    fn type1_program(&self, font: &Font) -> Option<prelum_pdf::Type1Program<'_>> {
+        <Library as Fonts>::type1_program(&self.library, font)
+    }
+
+    fn type1_width(&self, _font: &Font, code: u32) -> Option<f64> {
+        self.widths
+            .iter()
+            .find_map(|&(known, width)| (known == code).then_some(width))
+    }
+}
+
 fn embedded_text_scene(glyphs: Vec<PlacedGlyph>) -> Scene {
     let mut scene = Scene::default();
     scene.add_font(font(b"testfont", 10 * PT));
@@ -1539,6 +1560,31 @@ fn qpdf_check(pdf: &[u8], name: &str) {
 }
 
 #[test]
+fn type1_widths_fill_unused_codes_from_tfm_metrics() {
+    let fonts = MetricFonts {
+        library: synthetic_library(),
+        widths: vec![(33, 342.36), (40, 250.04)],
+    };
+    let scene = embedded_text_scene(vec![
+        placed(b' ', 5 * PT / 2),
+        placed(b'A', 5 * PT),
+        placed(b'B', 6 * PT),
+    ]);
+    let (pdf, _) = write_with(&scene, &fonts);
+    let text = String::from_utf8_lossy(&pdf);
+    let widths = widths_of(&text);
+    assert_eq!(widths.len(), 66 - 32 + 1);
+    assert_eq!(widths[0], 250.0, "space uses the layout width");
+    assert_eq!(
+        widths[1], 342.4,
+        "unused code 33 takes its TFM width rounded to a tenth"
+    );
+    assert_eq!(widths[8], 250.0, "250.04 rounds to one decimal");
+    assert_eq!(widths[33], 500.0, "A keeps the layout width");
+    assert_eq!(widths[34], 600.0, "B keeps the layout width");
+}
+
+#[test]
 fn type1_text_is_embedded_whole_with_encoding_and_widths() {
     let library = synthetic_library();
     let scene = embedded_text_scene(vec![
@@ -1581,11 +1627,11 @@ fn type1_text_is_embedded_whole_with_encoding_and_widths() {
     assert_eq!(widths[34], 600.0, "B is code 66");
     assert!(!text.contains("/ToUnicode"));
     assert!(text.contains("BT\n"));
-    assert!(text.contains("/F1 9.96264 Tf\n"));
+    assert!(text.contains("/F1 9.9626 Tf\n"));
     assert!(text.contains(&format!(
-        "1 0 0 -1 {} {} Tm\n",
+        "1 0 0 1 {} {} Tm\n",
         num(sp_to_bp(2 * PT)),
-        num(sp_to_bp(3 * PT))
+        num(sp_to_bp(20 * PT) - sp_to_bp(3 * PT))
     )));
     assert!(text.contains("[<41> <42> <20>] TJ\n"));
     assert!(!text.contains(" m\n"), "text is not drawn as outlines");
@@ -1646,15 +1692,15 @@ fn embedded_text_uses_tj_for_x_offsets_and_tm_for_baselines() {
     let (pdf, _) = write_with(&scene, &library);
     let text = String::from_utf8_lossy(&pdf);
     assert!(text.contains(&format!(
-        "1 0 0 -1 {} {} Tm\n",
+        "1 0 0 1 {} {} Tm\n",
         num(sp_to_bp(2 * PT)),
-        num(sp_to_bp(3 * PT))
+        num(sp_to_bp(20 * PT) - sp_to_bp(3 * PT))
     )));
     assert!(text.contains("[<41> -50 <41>] TJ\n"));
     assert!(text.contains(&format!(
-        "1 0 0 -1 {} {} Tm\n",
+        "1 0 0 1 {} {} Tm\n",
         num(sp_to_bp(12 * PT)),
-        num(sp_to_bp(5 * PT / 2))
+        num(sp_to_bp(20 * PT) - sp_to_bp(5 * PT / 2))
     )));
     assert!(text.contains("[<42>] TJ\n"));
 }
@@ -2546,7 +2592,7 @@ fn open_type_cff_is_embedded_as_identity_type0_with_to_unicode() {
     assert!(has(&text, "<0022> <0042>"));
     assert!(has(&text, "<0037> <0066>"));
     assert!(has(&text, "<0042> <0069>"));
-    assert!(text.contains("/F1 9.96264 Tf\n"));
+    assert!(text.contains("/F1 9.9626 Tf\n"));
     assert!(text.contains("BT\n"));
     assert!(text.contains(" TJ\n"));
     assert!(!text.contains(" m\n"), "text is not drawn as outlines");

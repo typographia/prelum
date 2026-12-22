@@ -64,6 +64,16 @@ pub trait Fonts {
         None
     }
 
+    /// The width of a code in `font`'s metrics (TFM), in 1/1000 em.
+    ///
+    /// `/Widths` for a Type 1 font covers every code between `/FirstChar` and
+    /// `/LastChar`, including codes the page never drew.  The provider
+    /// answers those from the TFM the page was laid out with; `None` falls
+    /// back to the embedded Type 1 program's own widths.
+    fn type1_width(&self, _font: &Font, _code: u32) -> Option<f64> {
+        None
+    }
+
     /// The glyph id a scene glyph code names in `font`'s OpenType program.
     fn open_type_glyph_id(&self, _font: &Font, _code: u32) -> Option<u16> {
         None
@@ -275,6 +285,7 @@ fn document(
             text_metrics: &text_metrics,
             text_fonts: BTreeMap::new(),
             font_count: 0,
+            page_height: 0.0,
         };
         for page in scene.pages() {
             let Some(size) = page.size else {
@@ -285,11 +296,8 @@ fn document(
                 height: sp_to_bp(size.height),
                 masks: BTreeMap::new(),
             };
+            renderer.page_height = context.height;
             let mut content = Content::new();
-            content.emit(&format!(
-                "1 0 0 -1 0 {} cm\n",
-                format_number(context.height)
-            ));
             renderer.render_ops(scene, page.ops, &mut content, &mut context)?;
             content.close_clips();
             let resources = content.resources_value();
@@ -306,8 +314,8 @@ fn document(
                 object::array(vec![
                     object::number(0.0),
                     object::number(0.0),
-                    object::number(context.width),
-                    object::number(context.height),
+                    object::number(round_decimal(context.width, 3)),
+                    object::number(round_decimal(context.height, 3)),
                 ]),
             );
             dict.set("Resources", resources);
@@ -567,11 +575,11 @@ fn add_outline_items(
     Ok(ids)
 }
 
-fn format_number(value: f64) -> String {
+fn format_decimal(value: f64, digits: usize) -> String {
     if !value.is_finite() {
         return "0".to_string();
     }
-    let mut text = format!("{value:.6}");
+    let mut text = format!("{value:.digits$}");
     if text.contains('.') {
         while text.ends_with('0') {
             text.pop();
@@ -585,6 +593,41 @@ fn format_number(value: f64) -> String {
     } else {
         text
     }
+}
+
+fn format_number(value: f64) -> String {
+    format_decimal(value, 6)
+}
+
+fn round_decimal(value: f64, digits: i32) -> f64 {
+    if !value.is_finite() {
+        return 0.0;
+    }
+    let scale = 10f64.powi(digits);
+    let rounded = (value * scale).round() / scale;
+    if rounded == 0.0 {
+        0.0
+    } else {
+        rounded
+    }
+}
+
+/// Conjugate a top-down scene matrix into PDF's bottom-up page coordinates.
+///
+/// The scene draws y downwards from the page's top edge while PDF content
+/// draws y upwards from its bottom; `height` is that page height in big
+/// points.  A transform written in the scene's space becomes
+/// `F * m * F` where `F` is the vertical reflection about `height / 2`.
+fn flip_matrix(matrix: [f64; 6], height: f64) -> [f64; 6] {
+    let [a, b, c, d, e, f] = matrix;
+    [a, -b, -c, d, c * height + e, height * (1.0 - d) - f]
+}
+
+/// Put the reflection in front of a matrix that maps a local space (such as
+/// an image's unit square) into the top-down scene.
+fn flip_in_front(matrix: [f64; 6], height: f64) -> [f64; 6] {
+    let [a, b, c, d, e, f] = matrix;
+    [a, -b, c, -d, e, height - f]
 }
 
 fn matrix_string(matrix: [f64; 6]) -> String {
@@ -651,24 +694,24 @@ fn colour_array(colour: Colour) -> Object {
     )
 }
 
-fn path_string(start: &Point, segments: &[Segment]) -> String {
+fn path_string(start: &Point, segments: &[Segment], height: f64) -> String {
     let mut out = String::new();
     out.push_str(&format!(
         "{} {} m\n",
         format_number(sp_to_bp(start.x)),
-        format_number(sp_to_bp(start.y))
+        format_number(height - sp_to_bp(start.y))
     ));
     for segment in segments {
         match *segment {
             Segment::Move(to) => out.push_str(&format!(
                 "{} {} m\n",
                 format_number(sp_to_bp(to.x)),
-                format_number(sp_to_bp(to.y))
+                format_number(height - sp_to_bp(to.y))
             )),
             Segment::Line(to) => out.push_str(&format!(
                 "{} {} l\n",
                 format_number(sp_to_bp(to.x)),
-                format_number(sp_to_bp(to.y))
+                format_number(height - sp_to_bp(to.y))
             )),
             Segment::Cubic {
                 control1,
@@ -677,11 +720,11 @@ fn path_string(start: &Point, segments: &[Segment]) -> String {
             } => out.push_str(&format!(
                 "{} {} {} {} {} {} c\n",
                 format_number(sp_to_bp(control1.x)),
-                format_number(sp_to_bp(control1.y)),
+                format_number(height - sp_to_bp(control1.y)),
                 format_number(sp_to_bp(control2.x)),
-                format_number(sp_to_bp(control2.y)),
+                format_number(height - sp_to_bp(control2.y)),
                 format_number(sp_to_bp(to.x)),
-                format_number(sp_to_bp(to.y))
+                format_number(height - sp_to_bp(to.y))
             )),
             Segment::Close => out.push_str("h\n"),
         }
@@ -720,6 +763,15 @@ impl BBox {
             y0: self.y0 - pad,
             x1: self.x1 + pad,
             y1: self.y1 + pad,
+        }
+    }
+
+    fn flipped(self, height: f64) -> BBox {
+        BBox {
+            x0: self.x0,
+            y0: height - self.y1,
+            x1: self.x1,
+            y1: height - self.y0,
         }
     }
 
@@ -780,22 +832,22 @@ impl Bounds {
     }
 }
 
-fn path_bounds_bp(start: &Point, segments: &[Segment]) -> BBox {
+fn path_bounds_bp(start: &Point, segments: &[Segment], height: f64) -> BBox {
     let mut bounds = Bounds::new();
-    bounds.include_point(sp_to_bp(start.x), sp_to_bp(start.y));
+    bounds.include_point(sp_to_bp(start.x), height - sp_to_bp(start.y));
     for segment in segments {
         match *segment {
             Segment::Move(p) | Segment::Line(p) => {
-                bounds.include_point(sp_to_bp(p.x), sp_to_bp(p.y));
+                bounds.include_point(sp_to_bp(p.x), height - sp_to_bp(p.y));
             }
             Segment::Cubic {
                 control1,
                 control2,
                 to,
             } => {
-                bounds.include_point(sp_to_bp(control1.x), sp_to_bp(control1.y));
-                bounds.include_point(sp_to_bp(control2.x), sp_to_bp(control2.y));
-                bounds.include_point(sp_to_bp(to.x), sp_to_bp(to.y));
+                bounds.include_point(sp_to_bp(control1.x), height - sp_to_bp(control1.y));
+                bounds.include_point(sp_to_bp(control2.x), height - sp_to_bp(control2.y));
+                bounds.include_point(sp_to_bp(to.x), height - sp_to_bp(to.y));
             }
             Segment::Close => {}
         }
@@ -1090,6 +1142,8 @@ struct Renderer<'a> {
     text_metrics: &'a TextMetrics,
     text_fonts: BTreeMap<Vec<u8>, Option<TextFont>>,
     font_count: usize,
+    /// Height of the page being written, in big points.
+    page_height: f64,
 }
 
 impl Renderer<'_> {
@@ -1125,7 +1179,9 @@ impl Renderer<'_> {
             .text_metrics
             .get(font.name.as_ref())
             .unwrap_or(&empty);
-        let Some(face) = font::Face::new(program, tfm_widths, &font.name) else {
+        let metric_width = |code: u32| fonts.type1_width(font, code);
+        let Some(face) = font::Face::new(program, tfm_widths, &metric_width, &font.name)
+        else {
             return Ok(None);
         };
         let font::Face {
@@ -1398,7 +1454,7 @@ impl Renderer<'_> {
                     ..
                 } => {
                     content.emit("q\n");
-                    content.emit(&path_string(start, segments));
+                    content.emit(&path_string(start, segments, self.page_height));
                     content.emit(if *even_odd { "W* n\n" } else { "W n\n" });
                     content.open_clips += 1;
                 }
@@ -1462,25 +1518,26 @@ impl Renderer<'_> {
         if let Some(gs) = content.add_extgstate(ExtGStateSpec::new(alpha, None, None)) {
             content.emit(&format!("/{gs} gs\n"));
         }
-        if let Some(matrix) = turn {
-            content.emit(&format!("{} cm\n", matrix_string(*matrix)));
+        let flipped_turn = turn.map(|matrix| flip_matrix(*matrix, self.page_height));
+        if let Some(matrix) = flipped_turn {
+            content.emit(&format!("{} cm\n", matrix_string(matrix)));
         }
         content.emit(&colour_op(colour, false));
+        let x_bp = sp_to_bp(x);
+        let y_bp = sp_to_bp(y);
+        let width_bp = sp_to_bp(width);
+        let height_bp = sp_to_bp(height);
+        let bottom_bp = self.page_height - y_bp - height_bp;
         content.emit(&format!(
             "{} {} {} {} re\nf\nQ\n",
-            format_number(sp_to_bp(x)),
-            format_number(sp_to_bp(y)),
-            format_number(sp_to_bp(width)),
-            format_number(sp_to_bp(height))
+            format_number(x_bp),
+            format_number(bottom_bp),
+            format_number(width_bp),
+            format_number(height_bp)
         ));
-        let mut bbox = BBox::new(
-            sp_to_bp(x),
-            sp_to_bp(y),
-            sp_to_bp(x.saturating_add(width)),
-            sp_to_bp(y.saturating_add(height)),
-        );
-        if let Some(matrix) = turn {
-            bbox = bbox.transformed(*matrix);
+        let mut bbox = BBox::new(x_bp, bottom_bp, x_bp + width_bp, bottom_bp + height_bp);
+        if let Some(matrix) = flipped_turn {
+            bbox = bbox.transformed(matrix);
         }
         content.include_bbox(bbox);
     }
@@ -1521,8 +1578,8 @@ impl Renderer<'_> {
             None
         };
         let gs = content.add_extgstate(ExtGStateSpec::new(alpha, blend.clone(), smask));
-        let path = path_string(start, segments);
-        let bounds = path_bounds_bp(start, segments);
+        let path = path_string(start, segments, self.page_height);
+        let bounds = path_bounds_bp(start, segments, self.page_height);
         match paint {
             Paint::Fill | Paint::Eofill => {
                 let fill_op = if *paint == Paint::Eofill { "f*" } else { "f" };
@@ -1541,7 +1598,8 @@ impl Renderer<'_> {
                     content.include_bbox(bounds);
                 } else if let Some(shading) = shading {
                     let shading: &Shading = shading;
-                    let shading_name = content.add_shading(shading_dict(shading)?);
+                    let shading_name =
+                        content.add_shading(shading_dict(shading, self.page_height)?);
                     content.emit("q\n");
                     if let Some(gs) = &gs {
                         content.emit(&format!("/{gs} gs\n"));
@@ -1557,7 +1615,10 @@ impl Renderer<'_> {
                         ..
                     } = shading
                     {
-                        content.emit(&format!("{} cm\n", matrix_string(**matrix)));
+                        content.emit(&format!(
+                            "{} cm\n",
+                            matrix_string(flip_matrix(**matrix, self.page_height))
+                        ));
                     }
                     content.emit(&format!("/{shading_name} sh\nQ\n"));
                     content.include_bbox(bounds);
@@ -1654,7 +1715,10 @@ impl Renderer<'_> {
         }
         let matrix = matrix.as_deref().copied();
         if let Some(matrix) = matrix {
-            content.emit(&format!("{} cm\n", matrix_string(matrix)));
+            content.emit(&format!(
+                "{} cm\n",
+                matrix_string(flip_matrix(matrix, self.page_height))
+            ));
         }
         content.emit(&colour_op(*colour, false));
         let mut bounds = Bounds::new();
@@ -1668,6 +1732,7 @@ impl Renderer<'_> {
                 matrix,
                 &mut bounds,
                 size,
+                self.page_height,
             );
         } else {
             self.draw_outline_text(
@@ -1679,6 +1744,7 @@ impl Renderer<'_> {
                 glyphs,
                 matrix,
                 &mut bounds,
+                self.page_height,
             )?;
         }
         content.emit("Q\n");
@@ -1688,6 +1754,7 @@ impl Renderer<'_> {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     #[allow(clippy::too_many_arguments)]
     fn draw_outline_text(
         &mut self,
@@ -1699,6 +1766,7 @@ impl Renderer<'_> {
         glyphs: &[PlacedGlyph],
         matrix: Option<[f64; 6]>,
         bounds: &mut Bounds,
+        page_height: f64,
     ) -> Result<(), Error> {
         let mut at = x;
         for glyph in glyphs {
@@ -1723,20 +1791,27 @@ impl Renderer<'_> {
             };
             let pen_x = at.saturating_add(glyph.x_offset);
             let baseline = y.saturating_sub(glyph.y_offset);
-            include_transformed_point(bounds, sp_to_bp(pen_x), sp_to_bp(baseline), matrix);
+            include_transformed_point(
+                bounds,
+                sp_to_bp(pen_x),
+                sp_to_bp(baseline),
+                matrix,
+                page_height,
+            );
             include_transformed_point(
                 bounds,
                 sp_to_bp(pen_x.saturating_add(glyph.advance)),
                 sp_to_bp(baseline),
                 matrix,
+                page_height,
             );
             if !outline.segments.is_empty() {
                 let mut path = String::new();
                 let mut local = |px: i32, py: i32| {
                     let lx = sp_to_bp(pen_x.saturating_add(px));
                     let ly = sp_to_bp(baseline.saturating_sub(py));
-                    include_transformed_point(bounds, lx, ly, matrix);
-                    (lx, ly)
+                    include_transformed_point(bounds, lx, ly, matrix, page_height);
+                    (lx, page_height - ly)
                 };
                 for segment in &outline.segments {
                     match *segment {
@@ -1783,6 +1858,7 @@ impl Renderer<'_> {
     }
 
     #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments)]
     fn draw_embedded_text(
         &mut self,
         content: &mut Content,
@@ -1793,6 +1869,7 @@ impl Renderer<'_> {
         matrix: Option<[f64; 6]>,
         bounds: &mut Bounds,
         font_size: i32,
+        page_height: f64,
     ) {
         content.add_font(&text_font.resource, text_font.object);
         let size_bp = sp_to_bp(font_size);
@@ -1800,12 +1877,19 @@ impl Renderer<'_> {
         for glyph in glyphs {
             let pen_x = at.saturating_add(glyph.x_offset);
             let baseline = y.saturating_sub(glyph.y_offset);
-            include_transformed_point(bounds, sp_to_bp(pen_x), sp_to_bp(baseline), matrix);
+            include_transformed_point(
+                bounds,
+                sp_to_bp(pen_x),
+                sp_to_bp(baseline),
+                matrix,
+                page_height,
+            );
             include_transformed_point(
                 bounds,
                 sp_to_bp(pen_x.saturating_add(glyph.advance)),
                 sp_to_bp(baseline),
                 matrix,
+                page_height,
             );
             if let Some([x0, y0, x1, y1]) = text_font.ink(glyph.code) {
                 let pen_bp = sp_to_bp(pen_x);
@@ -1820,7 +1904,7 @@ impl Renderer<'_> {
                     (right, top),
                     (right, bottom),
                 ] {
-                    include_transformed_point(bounds, lx, ly, matrix);
+                    include_transformed_point(bounds, lx, ly, matrix, page_height);
                 }
             }
             at = at.saturating_add(glyph.advance);
@@ -1831,7 +1915,7 @@ impl Renderer<'_> {
         block.push_str(&format!(
             "/{} {} Tf\n",
             text_font.resource,
-            format_number(size_bp)
+            format_decimal(size_bp, 4)
         ));
         let mut at = x;
         let mut current_baseline: Option<i32> = None;
@@ -1844,9 +1928,9 @@ impl Renderer<'_> {
             if current_baseline != Some(baseline) {
                 flush_tj(&mut block, &mut items);
                 block.push_str(&format!(
-                    "1 0 0 -1 {} {} Tm\n",
+                    "1 0 0 1 {} {} Tm\n",
                     format_number(target_x_bp),
-                    format_number(sp_to_bp(baseline))
+                    format_number(page_height - sp_to_bp(baseline))
                 ));
                 current_baseline = Some(baseline);
                 current_pen_bp = target_x_bp;
@@ -1892,7 +1976,7 @@ impl Renderer<'_> {
         let (ox, oy) = (sp_to_bp(origin.x), sp_to_bp(origin.y));
         let (ux, uy) = (sp_to_bp(u.x), sp_to_bp(u.y));
         let (vx, vy) = (sp_to_bp(v.x), sp_to_bp(v.y));
-        let matrix = [ux, uy, -vx, -vy, ox + vx, oy + vy];
+        let matrix = flip_in_front([ux, uy, -vx, -vy, ox + vx, oy + vy], self.page_height);
         content.emit("q\n");
         content.emit(&format!("{} cm\n", matrix_string(matrix)));
         content.emit(&format!("/{name} Do\nQ\n"));
@@ -1904,7 +1988,7 @@ impl Renderer<'_> {
         ] {
             bounds.include_point(px, py);
         }
-        content.include_bbox(bounds);
+        content.include_bbox(bounds.flipped(self.page_height));
         self.report.images += 1;
         Ok(())
     }
@@ -2025,6 +2109,7 @@ impl Renderer<'_> {
         }
         let form_id = object::add_stream(self.doc, dict, child.data.into_bytes())?;
         let name = content.add_xobject(form_id);
+        let matrix = flip_matrix(matrix, self.page_height);
         content.include_bbox(bbox.transformed(matrix));
         content.emit("q\n");
         if transparent {
@@ -2051,7 +2136,7 @@ impl Renderer<'_> {
     ) -> Result<(), Error> {
         let mut form = Content::new();
         for shape in shapes {
-            self.draw_mask_shape(&mut form, shape)?;
+            self.draw_mask_shape(&mut form, shape, self.page_height)?;
         }
         self.render_ops(scene, boxed, &mut form, context)?;
         form.close_clips();
@@ -2067,7 +2152,12 @@ impl Renderer<'_> {
         dict.set("BBox", bbox.value());
         dict.set(
             "Matrix",
-            object::array(matrix.into_iter().map(object::number).collect()),
+            object::array(
+                flip_matrix(matrix, self.page_height)
+                    .into_iter()
+                    .map(object::number)
+                    .collect(),
+            ),
         );
         dict.set("Resources", form.resources_value());
         let mut group = Dictionary::new();
@@ -2082,14 +2172,19 @@ impl Renderer<'_> {
         Ok(())
     }
 
-    fn draw_mask_shape(&mut self, content: &mut Content, shape: &MaskShape) -> Result<(), Error> {
-        let path = path_string(&shape.start, &shape.segments);
-        let bounds = path_bounds_bp(&shape.start, &shape.segments);
+    fn draw_mask_shape(
+        &mut self,
+        content: &mut Content,
+        shape: &MaskShape,
+        page_height: f64,
+    ) -> Result<(), Error> {
+        let path = path_string(&shape.start, &shape.segments, page_height);
+        let bounds = path_bounds_bp(&shape.start, &shape.segments, page_height);
         match shape.paint {
             Paint::Fill | Paint::Eofill => {
                 if let Some(shading) = &shape.shading {
                     let shading: &Shading = shading;
-                    let shading_name = content.add_shading(shading_dict(shading)?);
+                    let shading_name = content.add_shading(shading_dict(shading, page_height)?);
                     content.emit("q\n");
                     content.emit(&path);
                     content.emit(if shape.paint == Paint::Eofill {
@@ -2102,7 +2197,10 @@ impl Renderer<'_> {
                         ..
                     } = shading
                     {
-                        content.emit(&format!("{} cm\n", matrix_string(**matrix)));
+                        content.emit(&format!(
+                            "{} cm\n",
+                            matrix_string(flip_matrix(**matrix, page_height))
+                        ));
                     }
                     content.emit(&format!("/{shading_name} sh\nQ\n"));
                     content.include_bbox(bounds);
@@ -2142,9 +2240,14 @@ impl Renderer<'_> {
         Ok(())
     }
 
-    fn draw_tile_shape(&mut self, content: &mut Content, shape: &TileShape) -> Result<(), Error> {
-        let path = path_string(&shape.start, &shape.segments);
-        let bounds = path_bounds_bp(&shape.start, &shape.segments);
+    fn draw_tile_shape(
+        &mut self,
+        content: &mut Content,
+        shape: &TileShape,
+        page_height: f64,
+    ) -> Result<(), Error> {
+        let path = path_string(&shape.start, &shape.segments, page_height);
+        let bounds = path_bounds_bp(&shape.start, &shape.segments, page_height);
         let alpha = if (shape.opacity - 1.0).abs() > 1e-9 {
             Some(shape.opacity)
         } else {
@@ -2200,15 +2303,15 @@ impl Renderer<'_> {
         }
         let mut content = Content::new();
         for shape in &tiling.tile {
-            self.draw_tile_shape(&mut content, shape)?;
+            self.draw_tile_shape(&mut content, shape, page_height)?;
         }
         content.close_clips();
         let [first, second] = tiling.bbox;
         let bbox = BBox::new(
             sp_to_bp(first.x),
-            sp_to_bp(first.y),
+            page_height - sp_to_bp(first.y),
             sp_to_bp(second.x),
-            sp_to_bp(second.y),
+            page_height - sp_to_bp(second.y),
         );
         let mut dict = Dictionary::new();
         dict.set("Type", object::name("Pattern"));
@@ -2218,8 +2321,7 @@ impl Renderer<'_> {
         dict.set("BBox", bbox.value());
         dict.set("XStep", object::number(xstep));
         dict.set("YStep", object::number(ystep));
-        let [a, b, c, d, e, f] = tiling.matrix;
-        let matrix = [a, -b, c, -d, e, page_height - f];
+        let matrix = flip_matrix(tiling.matrix, page_height);
         dict.set(
             "Matrix",
             object::array(matrix.into_iter().map(object::number).collect()),
@@ -2251,6 +2353,7 @@ fn include_transformed_point(
     lx: f64,
     ly: f64,
     matrix: Option<[f64; 6]>,
+    page_height: f64,
 ) {
     let (tx, ty) = match matrix {
         Some(m) => (
@@ -2259,7 +2362,7 @@ fn include_transformed_point(
         ),
         None => (lx, ly),
     };
-    bounds.include_point(tx, ty);
+    bounds.include_point(tx, page_height - ty);
 }
 
 fn group_body(ops: &[Op], at: usize) -> (usize, &[Op]) {
@@ -2352,7 +2455,7 @@ fn shading_function(stops: &[(f64, Colour)]) -> Result<Object, Error> {
     }
 }
 
-fn shading_dict(shading: &Shading) -> Result<Dictionary, Error> {
+fn shading_dict(shading: &Shading, page_height: f64) -> Result<Dictionary, Error> {
     let mut dict = Dictionary::new();
     match shading {
         Shading::Linear { from, to, stops } => {
@@ -2362,9 +2465,9 @@ fn shading_dict(shading: &Shading) -> Result<Dictionary, Error> {
                 "Coords",
                 object::array(vec![
                     object::number(sp_to_bp(from.x)),
-                    object::number(sp_to_bp(from.y)),
+                    object::number(page_height - sp_to_bp(from.y)),
                     object::number(sp_to_bp(to.x)),
-                    object::number(sp_to_bp(to.y)),
+                    object::number(page_height - sp_to_bp(to.y)),
                 ]),
             );
             dict.set("Function", shading_function(stops)?);
@@ -2387,10 +2490,10 @@ fn shading_dict(shading: &Shading) -> Result<Dictionary, Error> {
                 "Coords",
                 object::array(vec![
                     object::number(sp_to_bp(from.x)),
-                    object::number(sp_to_bp(from.y)),
+                    object::number(page_height - sp_to_bp(from.y)),
                     object::number(sp_to_bp(*from_radius)),
                     object::number(sp_to_bp(to.x)),
-                    object::number(sp_to_bp(to.y)),
+                    object::number(page_height - sp_to_bp(to.y)),
                     object::number(sp_to_bp(*to_radius)),
                 ]),
             );

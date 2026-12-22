@@ -170,10 +170,10 @@ fn rich_scene_pdf_bytes_are_golden() {
 
     let mut pdf = Vec::new();
     prelum_pdf::write(&scene, &TestFonts, &mut pdf).expect("the rich scene writes");
-    assert_eq!(pdf.len(), 2377, "PDF length changed");
+    assert_eq!(pdf.len(), 2485, "PDF length changed");
     assert_eq!(
         Digest::of(&pdf).to_hex(),
-        "25d71cd01305653c707fbc4989fbb9f25f3acf232d1c6d096275723a37bad52f",
+        "9537b7707660fa098d675f75f26026f71c6f3be08033d0ed3a223e7c1047ad96",
         "PDF bytes changed after boxing"
     );
     let mut again = Vec::new();

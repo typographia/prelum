@@ -60,10 +60,14 @@ impl Face {
     ///
     /// `tfm_widths` holds the widths the layout used, in 1/1000 em, indexed
     /// by code; they take precedence over the program's own widths so the
-    /// PDF agrees with the TFM the page was set from.
+    /// PDF agrees with the TFM the page was set from.  `metric_width` answers
+    /// the font's TFM width for any code, including ones the page did not
+    /// draw, so `/Widths` can cover the whole `FirstChar..LastChar` range
+    /// with TFM metrics rather than the Type 1 program's own widths.
     pub(crate) fn new(
         program: Type1Program<'_>,
         tfm_widths: &BTreeMap<u32, f64>,
+        metric_width: &dyn Fn(u32) -> Option<f64>,
         fallback_name: &[u8],
     ) -> Option<Face> {
         let (clear, binary) = split_program(program.data)?;
@@ -128,6 +132,13 @@ impl Face {
                 }
             }
         }
+        for code in 0..256u32 {
+            if let Some(width) = metric_width(code) {
+                if let Some(slot) = widths.get_mut(code as usize) {
+                    *slot = round_width(width);
+                }
+            }
+        }
         for (&code, &width) in tfm_widths {
             let Ok(code) = usize::try_from(code) else {
                 continue;
@@ -137,6 +148,9 @@ impl Face {
                     *slot = round_width(width);
                 }
             }
+        }
+        for width in &mut widths {
+            *width = round_pdf_width(*width);
         }
         let mut used_names = BTreeMap::new();
         for &code in tfm_widths.keys() {
@@ -203,6 +217,20 @@ pub(crate) fn round_width(value: f64) -> f64 {
         return 0.0;
     }
     let rounded = (value * 1000.0).round() / 1000.0;
+    if rounded == 0.0 {
+        0.0
+    } else {
+        rounded
+    }
+}
+
+/// Round a `/Widths` entry the way pdfTeX prints it: one decimal place in
+/// thousandths of an em.
+pub(crate) fn round_pdf_width(value: f64) -> f64 {
+    if !value.is_finite() {
+        return 0.0;
+    }
+    let rounded = (value * 10.0).round() / 10.0;
     if rounded == 0.0 {
         0.0
     } else {

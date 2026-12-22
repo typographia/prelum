@@ -892,6 +892,19 @@ incremental cache/diff code yet.
   `--no-default-features`, 15 hyphen, 53 box pass; clippy (`-D warnings`)
   both par feature sets clean; wasm32 check both clean; `check-layers.py` 0;
   `tools/trip.py` 72 complaints (floor 72); `py_compile` clean.
+  *Status 2026-12-22 (fuzz gaps closed):* `prelum-box` added reserved-tag
+  kern subtype helpers (`is_kern_tag`, `kern_tag_at`, `is_explicit_kern`,
+  `is_normal_kern`); `prelum-par` now only merges normal kerns in hyphenated
+  words, treats explicit kerns as breakpoints/pruned line starts, keeps
+  accent/normal kerns, and lets normal kerns precede a glue breakpoint;
+  `prelum-expand` emits a null discretionary after a ligature whose last
+  component is the hyphen char in horizontal mode.  `paragraph-fuzz.py`
+  seeds 5–16 × 100 documents now all report `0 of 100 documents differ`
+  (previously 10); `trip` agreement rose 72 → 82 complaints, `etrip` 3833
+  transcript lines.  Verified `cargo test --release --locked --workspace
+  --no-fail-fast` (all 201 test binaries ok), clippy/wasm for touched crates.
+  Remaining residuals are the previously noted expand/CLI/font transcript
+  diffs, not paragraph line breaking.
 - [ ] **LATEX-06 — Tracing/error/file I/O parity (A8/E4).**
   `\tracingassigns`, error wording/context/recovery, `\read` wrapping, UTF-8
   filenames (`github-0519`), input path semantics (`github-0414/0422`),
@@ -1042,6 +1055,18 @@ incremental cache/diff code yet.
   the failure is resvg page-border antialias fringe plus poppler/mupdf
   pattern-edge antialiasing, not a PDF pattern-matrix bug; thresholds
   unchanged.
+  *Status 2026-12-22 (pdfTeX coordinate alignment):* Removed the
+  top-down page flip from `prelum-pdf`; content is now emitted in PDF's
+  bottom-up page space with pdfTeX's 3-decimal page boxes and 4-decimal font
+  sizes.  `prelum-scene` quantizes absolute PDF literal origins to
+  `\pdfdecimaldigits` (3) before emitting deltas; `prelum-cli` feeds TFM
+  widths so Type 1 `/Widths` covers undrawn codes in `FirstChar..LastChar`.
+  Result: same-renderer PDF-vs-PDF pixel comparison is **0 differing pixels**
+  for all 10 pdfTeX package-matrix documents including beamer (was 53 px),
+  and pdftex `--compare log` is 10/10.  Added `pdf_whatsit` origin
+  regression and `type1_widths_fill_unused_codes_from_tfm_metrics`; updated
+  PDF golden digest/expectations.  Remaining: xetex/luatex/microtype format
+  blockers and SVG-vs-PDF hinting delta in default matrix pixel mode.
 - [ ] **PDF-03 — M8c subsetting/Type0/links/outlines/compression.**
   Type1 subsetting, OpenType/CFF `/Type0`+`/Identity-H`+`/FontFile3`,
   `/ToUnicode` (adapt Torcular helpers with NOTICE attribution), `Op::Link`/
@@ -1871,6 +1896,17 @@ incremental cache/diff code yet.
   `luaimage.tex` still blocked by expand/CLI `\pdfvariable` in `\edef` and
   undefined `\pdfximage`/`\pdfrefximage`/`\pdflastximage` aliases; wider
   LuaTeX primitive groups/testfile engine mapping remain open.
+  *Status 2026-12-22 (pdfvariable/image aliases/glet):* `prelum-expand` now
+  expands `\pdfvariable compresslevel`/`minorversion` to assignable private
+  integer parameters (even inside `\edef`), implements LuaTeX `\glet`, and
+  aliases `\saveimageresource`/`\useimageresource`/
+  `\lastsavedimageresourceindex`/`\lastsavedimageresourcepages` to the PDF
+  image primitives; added 3 `lua_host` tests.  `tools/luatex-tests.py --cli
+  target/release/prelum` now reports **1 passed, 0 known failures**
+  (`luaimage.tex` passes), and `tools/primitives.baseline` shrank by 6
+  entries (LuaTeX now 40/173, 203 total known gaps).  Verified workspace
+  release tests, etrip 3833, trip 82, tools tests 257.  Remaining: wider
+  LuaTeX primitive groups/testfile engine mapping and `config-TU` cases.
 - [ ] **GATE-01 — Package/class matrix and log parity.**
   Extend `corpus/latex2e` (currently 6 docs) to curated matrix: amsmath
   (first blocker fonts/showoutput), graphics, hyperref, fontspec,
@@ -2056,6 +2092,18 @@ incremental cache/diff code yet.
   `tex.web:21108`. Remaining: beamer 53 residual PDF pixels (coordinate/
   stroke/font-size quantization and `/Widths`), PDF metadata/annotation
   output, and xetex/luatex blockers.
+  *Status 2026-12-22 (beamer PDF pixel residual closed):* `prelum-scene`
+  quantizes PDF literal origins to 3 decimals (`\pdfdecimaldigits`) before
+  emitting deltas; `prelum-pdf` writes bottom-up PDF page coordinates without
+  a global flip, rounds page boxes to 3 decimals and font sizes to 4, and
+  fills Type 1 `/Widths` from TFM metrics via `Fonts::type1_width`;
+  `prelum-cli` attaches TFM widths.  Same-renderer PDF comparison now gives
+  **0 differing pixels** for beamer and all 10 pdfTeX matrix docs (poppler/
+  mupdf/torcular); `prelum-pdf` 47 integration + golden tests and
+  `prelum-scene` tests pass.  `corpus/packages/baseline.txt` stays at 31
+  ids because default pixel mode compares Prelum SVG with reference PDF
+  hinting; remaining matrix blockers are xetex/luatex format parity,
+  microtype/protrusion residuals (`pdftex` now 10/10 log-passing).
 - [ ] **GATE-02 — Opt-in LaTeX bundles and remaining reference gates.**
   `required/firstaid` (39 lvt), `required/latex-lab` (420 lvt, pdftex+luatex),
   `required/cyrillic`; J2 trip DVI, J7 PDF oracle, J9 LuaTeX corpus, J10 XDV,

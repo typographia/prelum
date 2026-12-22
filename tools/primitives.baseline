@@ -123,8 +123,6 @@ immediateassigned
 immediateassignment
 insertht
 lastsavedboxresourceindex
-lastsavedimageresourceindex
-lastsavedimageresourcepages
 lastxpos
 lastypos
 latelua
@@ -196,7 +194,6 @@ protrudechars
 pxdimen
 rightghost
 saveboxresource
-saveimageresource
 savepos
 scantextokens
 setfontid
@@ -208,9 +205,6 @@ toksapp
 tokspre
 tracingfonts
 useboxresource
-useimageresource
 variablefam
 xtoksapp
 xtokspre
-
-# e-TeX and TeXXeT extras not scheduled
