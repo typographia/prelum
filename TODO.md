@@ -1776,6 +1776,65 @@ incremental cache/diff code yet.
   `luaimage.tex`; positive user catcode tables beyond `-1`/`-2`; `texio`
   unknown-selector strictness and host-backed `tex.inputlineno`; wider
   LuaTeX primitive groups/testfile engine mapping.
+  *Status 2026-12-22 (catcode tables, texio strictness, inputlineno hook):*
+  Verified LuaTeX 1.22 semantics against `refs/.../lua/ltexlib.c`,
+  `ltexiolib.c`, `tex/textcodes.c`, `tex/textoken.c`, `luatex-tex.tex` and
+  `/usr/bin/luatex`: there is no `tex.setcatcodetable` Lua function (nil);
+  user tables are created by `\initcatcodetable`/`\savecatcodetable` and
+  addressed by `tex.getcatcode([table,] ch)`,
+  `tex.setcatcode([global,] [table,] ch, c)`, `tex.catcodetable` /
+  `tex.get|set("catcodetable", n)`, and the optional first numeric selector of
+  `tex.print`/`sprint`/`tprint` (`-1` active, `-2` detokenized `\the\toks`,
+  `>=0` valid table id else active fallback; it is a selector only when more
+  than one argument is passed; `cprint` takes catcode 0..15, not a table id;
+  `tprint({12, ...})` is an invalid table id, not detokenized).
+  `prelum-lua` now has a bounded deterministic store
+  (`src/cattables.rs`: 256 materialised tables / 65536 sparse entries above
+  255, INITEX defaults including `0xFEFF` ignored, deterministic limit
+  errors), table-aware `getcatcode`/`setcatcode` with range validation and
+  `global`/`protected` flags, fixed `tprint` table selectors,
+  `print`/`sprint`/`write` table-array arguments (stopping at the first
+  non-printable item), and `Chunk.catcode_table: Option<u16>` so a valid
+  positive selector is reported to the engine.  `Host` gained defaults for
+  `tex_catcode_table_valid`, `tex_get_catcode_in_table`,
+  `tex_set_catcode_in_table` (active-table fallback, otherwise 12) so a host
+  can expose TeX-created inactive tables; local tables materialised through
+  `setcatcode` are stored in the bounded store.  `texio.write`/`write_nl` are
+  now reference-strict (`no string to print` for empty or non-string/number
+  last argument, `first argument is not 'term and log', 'term', 'log' or a
+  number` for a non-string/number selector, `argument is not a string` for a
+  non-string/number payload); any string/number first argument with >1 args
+  is consumed as the target, unknown strings fall back to `term and log`
+  (no special `none`), and single-argument `"none"` still prints `"none"`.
+  `tex.inputlineno` and `tex.get("inputlineno")` go through new
+  `Host::tex_input_line_no` (default falls back to
+  `tex_get_named("inputlineno")`); `tex.set("inputlineno", ...)` is a
+  read-only no-op; no-host `tex.inputlineno` remains nil.  The `tex`
+  metatable now has `__newindex`: `tex.catcodetable = n` / generic
+  `tex.<param> = v` route through `tex_set_named`, and
+  `tex.set(["global",] name, value)` is supported via
+  `Host::tex_set_named_global` (unknown host names rawset, matching LuaTeX).
+  Tests added in `tests/lua.rs` (positive/invalid/-1/-2 selectors, table
+  arrays, bounded store, malformed catcode/texio values, texio targets) and
+  `tests/luatex.rs` (host catcode-table hooks/active table, `inputlineno`
+  named fallback + dedicated hook, `catcodetable` field/global set).
+  Measured: `cargo test --release -p prelum-lua --features lua
+  --no-fail-fast` 6 unit + 53 lua + 21 luatex pass; default `cargo test
+  --release -p prelum-lua` 2 pass; clippy `--features lua` and default
+  `--all-targets --no-deps -- -D warnings` clean; locked wasm32 default check
+  clean; `python3 tools/check-layers.py` 0 problems; Lua obligations 18/18;
+  `python3 -m unittest discover -s tools/tests -p 'test_lua_replay.py'` 4
+  pass; `tools/luatex-tests.py --cli target/release/prelum` 0 passed/1 known
+  (`luaimage.tex`).  Remaining: expand/CLI must populate a new
+  `LuaHostSnapshot` line and implement `Host::tex_input_line_no` for CLI
+  `tex.inputlineno` (currently nil in CLI runs); expand/CLI must consume
+  `Chunk.catcode_table` and expose inactive TeX catcode tables through the new
+  host hooks for real positive-table `tex.sprint(table, ...)` tokenization;
+  existing `target/release/prelum` lacks the `lua` feature so
+  `tools/lua-replay.py --cli target/release/prelum` SKIPs (CLI not rebuilt);
+  `luaimage.tex` still blocked by expand/CLI `\pdfvariable` in `\edef` and
+  undefined `\pdfximage`/`\pdfrefximage`/`\pdflastximage` aliases; wider
+  LuaTeX primitive groups/testfile engine mapping remain open.
 - [ ] **GATE-01 — Package/class matrix and log parity.**
   Extend `corpus/latex2e` (currently 6 docs) to curated matrix: amsmath
   (first blocker fonts/showoutput), graphics, hyperref, fontspec,
