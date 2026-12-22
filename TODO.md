@@ -1555,6 +1555,42 @@ incremental cache/diff code yet.
   0 fail, wasm32 check, clippy `-D warnings` clean, rustfmt check,
   `check-layers.py` 0 problems. Remaining: expand/CLI math-font wiring,
   C1/C2/C3/C7 gates and broader math constructs keep XETEX-01 open.
+  *Status 2026-12-22 (expand/CLI OpenType math wiring follow-up):* closed the
+  expander/CLI math-font primitive wiring gap around unicode-math's XeTeX
+  commands. `prelum-expand` now implements `\Umathchar`/`\Umathcharnum` in
+  math lists and math fields, `\Umathaccent` (with `fixed`/`bottom` options)
+  and `\Uradical`/`\XeTeXradical` (extended delimiter sign) plus exact legacy
+  `\radical` delimiter parsing; extended math commands are `non_math` cases
+  that insert `$` outside a formula (xetex.web:24952). `prelum-math` carries
+  the radical sign `Delimiter` on `Radical`, uses the sign's family for MATH
+  constants/glyph selection, resolves accent scalars through native cmaps,
+  honours `fixed`/`bottom` (with `<munder accentunder="true">` MathML), and
+  makes OpenType delimiter boxes use the advance without italic correction
+  (`var_delimiter`, xetex.web:17178). `prelum-font-otf` keeps signed outline
+  glyph bounds (`height = yMax`, `depth = -yMin`) so native math accent/depth
+  metrics match XeTeX. `prelum-cli` gained `tests/xetex_math.rs` exercising
+  extension and extensionless `latinmodern-math.otf` lookup on SVG outlines,
+  XDV and PDF Type0 embedding against xetex sp reference values. Verified:
+  new/extended `xetex_math_font.rs` real-Latin-Modern tests match xetex
+  (fraction, `\Uradical 0 "221A`, `\Umathaccent fixed`/bottom,
+  `\Umathchar`, `\Umathcharnum`; bottom accent depth differs by 1 sp from
+  outline-bound rounding), `prelum-math` 34 `ot_math` mock tests,
+  `prelum-cli` 3 new CLI tests, `prelum-webmap` reviewed bless of five new
+  `xetex.lock` citations passes. Scoped suite `cargo test --release
+  -p prelum-expand -p prelum-math -p prelum-cli -p prelum-font-otf
+  --features lua,pdf --no-fail-fast`: 1641 passed, 1 pre-existing unrelated
+  failure (`pdf_params::pdftex_configuration_parameters_assign_and_restore`,
+  `72.26999pt` vs `72.27pt`); clippy `-D warnings` clean for expand/math/
+  font-otf (CLI has pre-existing `write_pdf` too-many-arguments warning at
+  main.rs:1184); wasm32 checks for expand/math/font-otf/cli pass;
+  `check-layers.py` 0 problems; `check-primitives.py` ok (245 known gaps,
+  XeTeX 494/494); `xetex-tests.py` 1 pass/3 known; `xdv-parity.py --mode
+  both` 0/12772 rules and 0/11284 text pixels; tools unit tests 256 OK.
+  Remaining: full `unicode-math` still stops at `\begin{document}` in
+  `\__um_scanprime_collect` (expand/LATEX residual), default embedded SVG is
+  Type1-only for OpenType (outlines/PDF work), C2 interchartoks/UAX #14,
+  C3 bidi/A4, C7 dvipdfmx breadth, XeTeX format-harness cases and
+  non-math `\XeTeX*` extension primitives keep XETEX-01 open.
 - [ ] **LUA-01 — LuaLaTeX/TU path must use built-in `prelum-lua`/piccolo.**
   Add LuaTeX to testfile engine mapping/formats (`--personality luatex
   --lua`, built with `--features lua`); implement LuaTeX primitive groups
@@ -1628,6 +1664,37 @@ incremental cache/diff code yet.
   82 complaints agree (floor raised 72 -> 82).  Remaining: finish the full
   graphdrawing sweep, `tools/luatex-tests.py` (still known `luaimage.tex`),
   and the remaining LuaTeX primitive groups/testfile engine mapping.
+  *Status 2026-12-22 (LuaTeX library surface + gd sweep):* `luaimage.tex`
+  is a `prelum-expand`/CLI blocker, not a `prelum-lua` one: the release CLI
+  run shows `\pdfvariable compresslevel`/`minorversion` in `\edef` still
+  raising "Missing number, treated as zero", and `\pdfximage`/
+  `\pdfrefximage`/`\pdflastximage` (with the `\saveimageresource`/
+  `\useimageresource`/`\lastsavedimageresourceindex` aliases) are undefined
+  control sequences; `tools/luatex-tests.py` remains 0 passed/1 known.
+  Closed adjacent `prelum-lua` gaps used by l3kernel/lualibs/pgf: LuaTeX
+  string extensions (`bytes`, `bytepairs`, `characters`, `characterpairs`,
+  `utfcharacters`, `utfvalues`, `utfcharacter`, `utfvalue`, `utflength`,
+  `bytetable`, `explode`) with malformed-UTF-8 semantics;
+  `tex.print`/`sprint`/`tprint`/`cprint` negative catcode-table selectors
+  (`-1` default, `-2` detokenized) and mixed raw-token/string emission;
+  `token.create` default TeX catcodes, active-char tokens and
+  `token._prelum_text`; `tex` metatable fallback to host `tex_get_named`
+  (`tex.outputmode`); `texio.write`/`write_nl` `"term and log"` selector and
+  single-argument target text.  `tools/luatex-tests.py` now resolves a
+  relative `--cli` path; `tools/lua-replay.py` records/replays `os.date` and
+  its test covers all machine-read probes.  Measured: `cargo test --release
+  -p prelum-lua --features lua` 3 unit + 49 lua + 18 luatex pass; clippy
+  `--release -p prelum-lua --features lua --all-targets --no-deps -- -D
+  warnings` clean; wasm default check clean; `tools/check-layers.py` 0
+  problems; Lua obligations 18/18; `tools/lua-replay.py --cli
+  target/release/prelum` ok (254 log/326 SVG bytes identical);
+  `tools/tests/test_lua_replay.py` 4 pass; `tools/luatex-tests.py` 0
+  passed/1 known failure.  Full `gd-usage-tikz` vector sweep with the existing
+  release CLI: 13/13 pass, 0 fail, 0 skip, worst 0.06 sp (003-015).
+  Remaining: expand/CLI `\pdfvariable` + image primitive support for
+  `luaimage.tex`; positive user catcode tables beyond `-1`/`-2`; `texio`
+  unknown-selector strictness and host-backed `tex.inputlineno`; wider
+  LuaTeX primitive groups/testfile engine mapping.
 - [ ] **GATE-01 — Package/class matrix and log parity.**
   Extend `corpus/latex2e` (currently 6 docs) to curated matrix: amsmath
   (first blocker fonts/showoutput), graphics, hyperref, fontspec,
@@ -2010,6 +2077,40 @@ incremental cache/diff code yet.
   `test_image_corpus.py`/`test_gate02.py` OK, `py_compile` clean,
   `check-layers.py` 0 problems.  Remaining: pdfTeX image/PDF primitives and
   XeTeX picfile/pdffile native path; J11 gate remains open.
+  *Status 2026-12-22 (J12 shaping audit):* Re-ran
+  `gate02 --only j12-shaping --no-build-format --cli target/release/prelum`:
+  PASS with `6 cases, 0 passed, 3 failed (3 known, 0 new), 3 skipped`; the
+  baseline was left unchanged.  The 3 xetex failures are not shape-crate
+  bugs: the format loads and the docs shape to the reference widths/heights
+  (`fontspec` wd 35.89pt/ht 7.05pt) but exit 1 on `<everyjob>` `! Undefined
+  control sequence` for `\@@data@glyphtounicode`/`\@@data@glyphtounicode@cmex`
+  (a `prelum-expand` conditional bug: a minimal `\ifnum 0=0` + nested
+  `\ifdefined\pdftexversion` probe takes the else branch, so
+  `target/latex/latex.ltx:22942-22961`'s `\file_get:nnN` branch populates
+  `\everyjob` instead of `\input glyphtounicode`).  Secondary log blockers
+  outside shape: fontspec omits `script=latn` because expand hardcodes
+  `\XeTeXOTcountscripts`/`\XeTeXOTscripttag` and the other `\XeTeXOT*`
+  inquiries to 0; polyglossia lacks `\adddialect` because the matrix format
+  inputs use `refs/macros/latex2e/support/hyphen.cfg` instead of the system
+  babel `hyphen.cfg`; unicode-math hits expand's `[main memory size=1000000]`
+  capacity; the 3 luatex cases stay skipped because reference `lualatex`
+  lacks `lmroman10-regular` metrics/luaotfload.  Within `prelum-shape`: added
+  OpenType layout table queries `script_tags`, `language_tags` and
+  `feature_tags` (GSUB/GPOS, XeTeX-compatible default and unknown-language
+  behavior) so expand can answer the `\XeTeXOT*` inquiries instead of
+  returning zero, bounded the per-font shaping Plan cache at 64 (oldest
+  retired), and added Shift-Left unit/integration tests using fontTools-read
+  tags for `LinLibertine_R_G.ttf`/`lmroman12-regular.otf`, plan-cache
+  reuse/eviction, and an explicit `smcp` feature/cache-isolation test.
+  Verification: `cargo test --release -p prelum-shape` 2 unit + 11
+  integration pass; strict clippy clean; wasm32 check clean; targeted tools
+  tests `test_gate02`(13), `test_package_matrix`(33), `test_xdv_parity`(5),
+  `test_latex_testfiles`(28) pass; `check-layers.py` 0 problems.  Remaining:
+  wire the shape layout-tag queries into `prelum-expand`'s `\XeTeXOT*`
+  primitives and font-spec shaping options, fix the expand everyjob/`\ifnum`
+  branch, format/input-dir and LaTeX version alignment, unicode-math
+  capacity, and host lualatex metrics; J12 baseline still records 3 known
+  xetex failures.  No expand/tools/baseline files were edited.
 - [ ] **GATE-03 — Microtype hooks/protrusion (A7) and package PDF features.**
   Protrusion/expansion behaviour, margin kern primitives, PDF microtype
   primitives after PDF writer; microtype matrix docs + pixel compare.
