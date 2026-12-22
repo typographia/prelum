@@ -1277,6 +1277,10 @@ incremental cache/diff code yet.
   -p prelum-scene -p prelum-pdf`, clippy `--all-targets --no-deps -- -D
   warnings`, locked wasm32 check, `python3 tools/check-layers.py` (0),
   `python3 tools/check-primitives.py` (207 known gaps, nothing new).
+  *Status 2026-12-22 (baseline shrink):* `check-primitives --bless` found
+  `pdfinfoomitdate`, `pdfsuppressptexinfo` and `pdftrailerid` implemented but
+  still listed; the baseline shrank by three to **200 known gaps** and the
+  checker now reports `ok: 200 known gaps, nothing new`.
 - [ ] **PDF-05 — Graphics/image engine path (B4/C6/J11).**
   PNG/JPEG/PDF inclusion, EPS/PS driver messages, UTF-8 filenames,
   `\XeTeXpicfile`/`\XeTeXpdffile` + XDV image opcode, image corpus gate.
