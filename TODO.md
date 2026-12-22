@@ -534,6 +534,15 @@ incremental cache/diff code yet.
   New `macro_clones_share_body_and_parameter_storage` checks pointer
   sharing; interp 114, latex02 21, tracing 23, format 26; clippy and wasm
   checks pass. Remaining: lexer level reuse and argument scratch buffers.
+  *Status 2026-12-22 (argument scratch buffers):* `Expander` now keeps
+  `arg_buffers` across calls; `call()` takes/clears/recycles them around
+  argument scanning. `scan_arguments`, `scan_undelimited`,
+  `scan_delimited`/`_raw`, and `scan_group` write into caller-provided
+  buffers (no per-argument `Vec` allocation), and `tidy_group` strips group
+  braces in place with `copy_within`/`truncate`. Full `prelum-expand`
+  release suite passes (all targets), clippy `-D warnings` and locked wasm32
+  check pass; trip/plain/fuzz behavior unchanged. Remaining: lexer level
+  reuse (level/Tokens buffer pool) and explicit allocation/token counters.
 - [x] **PERF-07 — Paragraph breaker ownership and scratch reuse.**
   Owned-input `break_paragraph_owned`, lazy hyphenation clone, move nodes
   into lines instead of cloning, reuse scratch buffers; keep A11/A13/A14
