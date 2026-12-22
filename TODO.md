@@ -526,6 +526,14 @@ incremental cache/diff code yet.
   align state, exhaustion and pop; input lexer 51 tests, expander interp 113
   tests, clippy `-D warnings` pass. Remaining: lexer level reuse and
   macro/argument scratch buffers.
+  *Status 2026-12-22 (shared macro storage):* `Macro::body` and
+  `Macro::param_text` are now immutable `Rc<[...]>` slices; `call()` clones
+  only the pointer (as do assignment snapshots and context metadata) instead
+  of copying every macro body/parameter list on each expansion. `\ifx`
+  equality still compares contents, and `Macro` derives clone/eq unchanged.
+  New `macro_clones_share_body_and_parameter_storage` checks pointer
+  sharing; interp 114, latex02 21, tracing 23, format 26; clippy and wasm
+  checks pass. Remaining: lexer level reuse and argument scratch buffers.
 - [x] **PERF-07 — Paragraph breaker ownership and scratch reuse.**
   Owned-input `break_paragraph_owned`, lazy hyphenation clone, move nodes
   into lines instead of cloning, reuse scratch buffers; keep A11/A13/A14
