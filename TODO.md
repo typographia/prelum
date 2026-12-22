@@ -1289,6 +1289,41 @@ incremental cache/diff code yet.
   dedupe cache for included pages, compressed object-stream MediaBox in
   micro-gs (still 72x72 fallback), and pixel-level image corpus comparison
   remain open.
+  *Status 2026-12-22 (compressed object-stream page boxes in micro-gs):* Added
+  dependency-free bounded pure-Rust zlib/DEFLATE decoder in
+  `crates/micro-gs/src/inflate.rs` (stored, fixed Huffman and dynamic Huffman
+  blocks; zlib header/FCHECK and Adler-32 validation; preset-dictionary
+  rejection; 1 MiB decompressed cap; block/truncation/oversubscribed-code
+  guards) with deterministic Python-zlib fixtures (stored/fixed/dynamic,
+  malformed/truncated/bad checksum/reserved block/bad stored length, output
+  cap incl. 1 MiB stored bomb). Extended `crates/micro-gs/src/pdf.rs` to
+  follow `/Type /XRef` streams from `startxref`, trailer `/XRefStm` and
+  bounded `/Prev` chains, parse `/W`/`/Size`/`/Index` rows and type-2
+  compressed entries, and load `/Type /ObjStm` (`/N` `/First`) with
+  `/Filter /FlateDecode` plus simple `/DecodeParms` predictors (TIFF 2 and
+  8-bit 1-color PNG 10-15); decompressed object streams are stored once and
+  resolved by the existing bounded reader, including indirect references,
+  inherited MediaBox/CropBox/Rotate/UserUnit, encrypted-xref detection and
+  compressed objects in trailerless fallback. Caps: 16 xref streams, 256
+  object streams, 4 MiB total object-stream bytes, 1 MiB per stream plus
+  existing object/depth/budget/page caps; malformed/unsupported filters or
+  predictors, bad object-stream headers, and encrypted inputs fall back to
+  72x72bp or `None` deterministically. Added 8 tests (4 inflate, 4 PDF): exact
+  140x360bp from an ObjStm page tree with indirect inherited box/rotate/unit
+  values, exact 60x80bp from a compressed XRef stream with PNG predictor 12,
+  and malformed Flate/ObjStm/unsupported-filter/unsupported-predictor/
+  encrypted fallbacks. Verified `cargo test --release -p micro-gs
+  -p prelum-scene` (76 micro-gs unit + 1 doctest, 13 scene images + 3 layout
+  + 10 patch + 28 scene pass), clippy `--release -p micro-gs --all-targets
+  --no-deps -- -D warnings` clean, `cargo check --locked --target
+  wasm32-unknown-unknown -p micro-gs` clean, `python3 tools/check-layers.py`
+  0 problems, and `python3 -m unittest tools/tests/test_image_corpus.py` 18
+  pass. Remaining: no LZW/other filters, no PNG predictor colors/BPC beyond
+  8-bit single-color (rejected safely), no object-stream `/Extends`, and
+  indirect stream `/Length` falls back to bounded `endstream` scanning;
+  pdfTeX `\pdfximage`/XeTeX native image primitives, non-first page
+  selection, full image-corpus/pixel rerun and CLI rebuild remain outside
+  this task.
 - [ ] **XETEX-01 — XeTeX completeness after P0-H1 format unlock.**
   C1 missing `\XeTeX*` primitives, C2 interchartoks/UAX #14, C3 bidi/A4, C4
   font features/scripts, C5 MATH/unicode-math, C7 XDV parity/dvipdfmx,
@@ -1591,6 +1626,52 @@ incremental cache/diff code yet.
   Type1-only for OpenType (outlines/PDF work), C2 interchartoks/UAX #14,
   C3 bidi/A4, C7 dvipdfmx breadth, XeTeX format-harness cases and
   non-math `\XeTeX*` extension primitives keep XETEX-01 open.
+  *Status 2026-12-22 (default embedded SVG OpenType support):* closed the
+  Type1-only default `-T svg` gap (without `--outlines`). `prelum-svg` gained
+  `Face` + `FontPrograms` (`program`/`allows`/`character`/`face`) and
+  `write_embedded_fonts`; existing `write_embedded`/`write_embedded_with`
+  remain `Library` wrappers over the same generic path, and public
+  `woff2_face` preserves the Type1 WOFF2 subset bytes/convention. Embedded
+  mode now checks per-run `can_write_text`: shaped runs (`Op::Text.text`) stay
+  `<text>` with `@font-face`, unshaped runs use provider `character` mapping,
+  and runs with no character/glyph-id (e.g. math `Node::Glyph`) fall back to
+  the existing clean `<path>`/`<use>` outlines while `write_defs` still emits
+  the face and defines paths only for outlined runs. `prelum-cli` default SVG
+  now loads `Fonts` (instead of the Type1-only `Library` path) and implements
+  `FontPrograms`: Type1 still embeds WOFF2; OpenType embeds the whole program
+  in `data:font/otf;base64,...` (or `font/ttf` for TrueType flavor) with
+  `format("opentype")` (or `truetype`) using the existing
+  `@font-face{font-family:"...";src:url(...) format(...)}` convention.
+  Encoding-mapped OTF codes map through glyph-name Unicode, TeX-space OTF
+  codes use cmap-checked scalars, native glyph-id runs with no shaped string
+  draw outlines, restricted `OS/2.fsType` bit 1 fonts emit `RestrictedFont`
+  and draw outlines, virtual fonts keep the embedded-mode diagnostic, and
+  `--outlines`/`-T pdf` are unchanged. Regression tests added:
+  `crates/prelum-svg/tests/opentype.rs` (5 tests: exact whole-font bytes +
+  `<text>`, source-character unshaped run, glyph-id outline fallback,
+  restricted font warning+outlines, missing-program outlines) and new
+  `crates/prelum-cli/tests/xetex_svg.rs` (2 tests: `lmroman12-regular.otf`
+  default SVG embeds exact source bytes, writes `<text>`, parses as XML and is
+  byte-deterministic; `latinmodern-math.otf` default math SVG embeds the face
+  and draws `<path>`/`<use>` outlines, parses as XML). Verified:
+  `cargo test --release -p prelum-svg -p prelum-font-otf`: prelum-svg 37 pass
+  (lib 1, cache 3, document 4, golden 1, native 5, opentype 5, svg 18),
+  prelum-font-otf 37 pass (lib 5, math 7, metrics 3, otf 22), 0 failed;
+  `cargo test --release -p prelum-cli --features lua,pdf`: 68 pass / 1
+  ignored / 0 failed; `cargo clippy --release -p prelum-svg -p prelum-cli
+  --all-targets --no-deps -- -D warnings` clean; locked wasm32 check for
+  prelum-svg/prelum-font-otf/prelum-cli clean; `python3 tools/check-layers.py`
+  0 problems; `python3 tools/check-primitives.py` ok (238 known gaps, XeTeX
+  494/494); `python3 -m unittest discover -s tools/tests -p 'test_*.py'` 256
+  tests OK. Host resvg 0.50 still ignores CSS `@font-face` (warns `The
+  @font-face rule is not supported. Skipped.`, same existing WOFF2 host
+  limitation noted under PDF-01), so embedded text relies on a CSS font-face
+  viewer while unshaped/glyph-id runs have clean outline fallback. Remaining
+  gaps: whole OTF is embedded without subsetting (large SVG payload, e.g.
+  110400 B lmroman12 -> 147903 B SVG, 733736 B math font -> 984209 B SVG);
+  native math/glyph-id runs are not reverse-cmap'ed to `<text>` (they use
+  outlines but the face is still embedded); `unicode-math` format/LATEX
+  residuals and C1/C2/C3/C7 gates keep XETEX-01 open.
 - [ ] **LUA-01 — LuaLaTeX/TU path must use built-in `prelum-lua`/piccolo.**
   Add LuaTeX to testfile engine mapping/formats (`--personality luatex
   --lua`, built with `--features lua`); implement LuaTeX primitive groups
@@ -2181,6 +2262,52 @@ incremental cache/diff code yet.
   re-blessed.  Remaining: actual protrusion/expansion glyph-kern behaviour,
   other microtype PDF primitives (`pdffontexpand`, `pdfcopyfont`, ...),
   `\pdfoutput` PDF-mode default and pixel compare.
+
+  *Status 2026-12-22 (character protrusion, margin kerns, `\pdfprotrudechars`):*
+  Implemented pdfTeX A7 character protrusion for the existing primitives.
+  `prelum-box` defines shared kern-subtype tag constants and margin-kern tags;
+  `prelum-par` gained a `Protrusion` trait, `cp_skipable`-style skip helpers,
+  `margin_kern_at`/`margin_kern_ending_at`/`strip_margin_kerns`, `total_pw`
+  (pdftex.web:24654), and `build_lines_owned` insertion of negative
+  margin kerns (`-round_xn_over_d(quad, lp/rp code, 1000)`) at each line's
+  left/right margin after `\leftskip`/before `\rightskip`, preserving
+  pdfTeX's parfillskip/penalty/discretionary placement.  `\pdfprotrudechars`
+  level 0 inserts nothing; level 1 inserts margin kerns without touching line
+  breaking; level 2 also adds `total_pw` to the candidate shortfall
+  (`pdftex.web:25197`).  `prelum-expand` wires `\lpcode`/`\rpcode` (clamped
+  to [-1000,1000], `\efcode` to [0,1000] like `assign_font_int`), implements
+  `\leftmarginkern`/`\rightmarginkern` as pdfTeX's margin_kern readers
+  (skipping `cp_skipable` and left/right skip glue; last-line right margin
+  stays 0pt behind parfillskip as in the reference), prints
+  `\kern... (left|right margin)` in `\showbox`, and removes top-level
+  margin kerns when unboxing (`unpackage`, pdftex.web:30181).  New regression
+  suite `crates/prelum-expand/tests/protrusion.rs` (7 tests): reference
+  marker doc equivalent emits `lp=100|rp=100|lk=-1.0pt|rk=0.0pt|wd=20.0pt`;
+  level 0 leaves the box untouched; level 1 inserts both kerns; level 2
+  changes line breaks (`hsize=16pt`, `A A A A`: level 1 `[1,1,1,1]` vs level 2
+  `[1,2,1]`, matching reference pdfTeX); a non-last line reports
+  `lk=-1.0pt|rk=-1.0pt|wd=20.0pt`; unboxing strips margin kerns; char codes
+  clamp.  Verified: `cargo test --release -p prelum-expand -p prelum-par
+  -p prelum-box` 1403 passed/0 failed; clippy `--all-targets --no-deps -- -D
+  warnings` clean; locked wasm32 check clean; `python3
+  tools/check-primitives.py` pdftex 445/546, 238 known gaps nothing new;
+  `python3 tools/check-layers.py` 0; `python3 tools/etrip.py --cli
+  target/release/prelum` **ok** (3833 transcript lines match); `python3
+  tools/trip.py --cli target/release/prelum` **ok** (82 complaints agree,
+  floor 82); `package-matrix.py --compare log --personality pdftex --file
+  protrusion.tex` **1 passed / 0 failed**, `--file microtype.tex` **1 passed
+  / 0 failed** (both stale entries in `corpus/packages/baseline.txt` now
+  report `baseline can shrink by 1`; shared baseline not edited in this
+  scope); webmap citations reviewed and re-blessed (`pdftex.lock` +8 module
+  entries; webmap 5/5 pass); tools unit tests 256 pass.  Remaining: font
+  expansion (`\pdfadjustspacing`, `\efcode`-driven expanded fonts and
+  margin-kern variation) is still absent; `\efcode` is stored/clamped only;
+  `\pdffontexpand`, `\pdfcopyfont`, `\pdfnoligatures`, `\pdffontsize`,
+  `\pdfprependkern`, `\pdfappendkern`, `\pdfadjustinterwordglue` and
+  `\pdfoutput` PDF-mode default remain missing; protrusion pixel compare
+  (`--compare both`) still fails on the known Prelum tight-page/resvg
+  baseline (first difference at 567,531); microtype xetex/luatex format
+  blockers remain.
 
 ## Parallel workstreams (see `PLAN.md` for ownership matrix)
 
