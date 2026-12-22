@@ -32,6 +32,15 @@ class LuaReplayTest(unittest.TestCase):
         self.assertIn("--features lua", reason)
         self.assertIsNone(lr.missing_lua_reason("ok\n", pathlib.Path("/tmp/prelum")))
 
+    def test_document_covers_machine_reads(self):
+        for probe in (
+            "os.clock()",
+            "os.time()",
+            'os.date("!*t")',
+            'os.getenv("PRELUML_REPLAY_PROBE")',
+        ):
+            self.assertIn(probe, lr.DOCUMENT)
+
     def test_main_skips_visibly_when_cli_lacks_lua(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)

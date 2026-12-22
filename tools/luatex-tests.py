@@ -133,7 +133,7 @@ def main() -> int:
     if not names:
         return texref.skip(f"no test documents in {TESTS}")
 
-    binary = texref.prelum_cli(args.cli)
+    binary = texref.prelum_cli(args.cli).resolve()
     if not binary.exists():
         return texref.fail(f"no prelum binary at {binary}")
 

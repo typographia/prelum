@@ -30,6 +30,7 @@ LUA_FEATURE_MESSAGE = "needs a build with the `lua` feature"
 
 DOCUMENT = r"""\directlua{tex.sprint("\\message{CLOCK[", os.clock(), "]}")}
 \directlua{tex.sprint("\\message{TIME[", os.time(), "]}")}
+\directlua{tex.sprint("\\message{DATE[", os.date("!*t").year, "]}")}
 \directlua{tex.sprint("\\message{ENV[", os.getenv("PRELUML_REPLAY_PROBE"), "]}")}
 \vbox{\hrule width 10pt height 2pt}
 \end
@@ -121,6 +122,8 @@ def main() -> int:
         problems.append("the recording run did not record the environment read")
     if b"LUA READ os.clock=" not in recorded_log:
         problems.append("the recording run did not record the clock read")
+    if b"LUA READ os.date=" not in recorded_log:
+        problems.append("the recording run did not record the date read")
 
     replay_code, replay_log, replay_svg, _ = run(
         "replay",
