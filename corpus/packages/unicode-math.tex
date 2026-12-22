@@ -1,0 +1,13 @@
+% GATE-01 matrix: unicode-math package (XeTeX/LuaTeX only).
+% package-matrix: personalities=xetex,luatex
+\documentclass{article}
+\usepackage{unicode-math}
+\setmathfont{latinmodern-math.otf}
+\pagestyle{empty}
+\begin{document}
+\setbox0=\hbox{$x^2+\frac{a}{b}$}
+\typeout{MATRIX-OUTPUT-BEGIN}
+\typeout{unicode-math|wd=\the\wd0|ht=\the\ht0|dp=\the\dp0}
+\typeout{MATRIX-OUTPUT-END}
+\noindent\box0\par
+\end{document}

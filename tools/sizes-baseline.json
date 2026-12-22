@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "wasm_rlibs": {
+    "prelum-box": 378236,
+    "prelum-font": 55936,
+    "prelum-font-tfm": 274390,
+    "prelum-hyphen": 66954,
+    "prelum-input": 711024,
+    "prelum-math": 1194248,
+    "prelum-par": 302874
+  },
+  "wasm_rlibs_total_bytes": 2983662,
+  "dependencies": {
+    "external": 145,
+    "total": 169,
+    "workspace": 24
+  }
+}

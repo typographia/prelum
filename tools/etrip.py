@@ -17,6 +17,7 @@ Usage: tools/etrip.py [--cli PATH] [--work DIR] [--etrip-tfm PATH]
 """
 
 import argparse
+import os
 import pathlib
 import re
 import shutil
@@ -40,6 +41,7 @@ NOISE = [
     re.compile(r"^Output written on\b"),
     re.compile(r"^Transcript written on\b"),
     re.compile(r"^Here is how much of TeX's memory you used:"),
+    re.compile(r"^Memory usage before:"),
     re.compile(r"^\s*$"),
 ]
 
@@ -71,9 +73,19 @@ def filtered(path: pathlib.Path, reference: bool) -> list[str]:
     return out
 
 
+# `etextdir/etrip/texmf.cnf` widths: the reference transcript was wrapped with
+# these, and web2c reads them from the environment.  The e-Trip gate must run
+# the engine with the same widths (the CLI reads the overrides too).
+WIDTHS = {
+    "max_print_line": "72",
+    "half_error_line": "32",
+    "error_line": "64",
+}
+
+
 def cli(given: str | None) -> pathlib.Path:
     if given:
-        return pathlib.Path(given)
+        return pathlib.Path(given).resolve()
     exe = ROOT / "target" / "debug" / ("prelum.exe" if sys.platform == "win32" else "prelum")
     if not exe.exists():
         subprocess.run(["cargo", "build", "-q", "-p", "prelum-cli"], cwd=ROOT)
@@ -135,12 +147,14 @@ def main() -> int:
         "--font-dir", str(tfm.parent),
     ]
     fmt = work / "etrip.fmt"
+    env = dict(os.environ, **WIDTHS)
     built = subprocess.run(
         [
             str(binary), "-ini", wrapper.name, *dirs,
             "--output-directory", str(work), "--jobname", "etrip",
         ],
         cwd=work,
+        env=env,
         capture_output=True, text=True,
     )
     if built.returncode != 0 or not fmt.exists():
@@ -158,6 +172,7 @@ def main() -> int:
             "--output-directory", str(work), "--jobname", "etrip",
         ],
         cwd=work,
+        env=env,
         capture_output=True, text=True,
     )
     transcript = work / "etrip.log"

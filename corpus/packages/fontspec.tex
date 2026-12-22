@@ -1,0 +1,13 @@
+% GATE-01 matrix: fontspec package (XeTeX/LuaTeX only).
+% package-matrix: personalities=xetex,luatex
+\documentclass{article}
+\usepackage{fontspec}
+\setmainfont{lmroman10-regular.otf}
+\pagestyle{empty}
+\begin{document}
+\setbox0=\hbox{fontspec}
+\typeout{MATRIX-OUTPUT-BEGIN}
+\typeout{fontspec|wd=\the\wd0|ht=\the\ht0|dp=\the\dp0}
+\typeout{MATRIX-OUTPUT-END}
+\noindent\box0\par
+\end{document}

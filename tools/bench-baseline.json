@@ -1,0 +1,153 @@
+{
+  "schema": 1,
+  "cli": "/home/nzinfo/src.typographia/prelum-project/prelum/target/release/prelum",
+  "metadata": {
+    "engine_sha256": "ca93260d690c0ecc41676e1c4efdc350cca2c4eed1669a4b6461bac242254b14",
+    "engine_bytes": 7218872,
+    "engine_version": "prelum 0.0.1 \u2014 a pure-Rust TeX engine",
+    "runs": 5,
+    "timing_counters": true,
+    "cli_path": "/home/nzinfo/src.typographia/prelum-project/prelum/target/release/prelum",
+    "cli_features": "unverified: existing release binary target/release/prelum (mtime 2026-12-22 03:12:06 +0800), not rebuilt during calibration; CLI has no --version/--features query and --help advertises pdf/lua-replay options",
+    "calibrated": "2026-12-22",
+    "host_note": "shared host under high load average (~34 during calibration, ~37 during verification); 5-run median spread reached ~44% on article-dvi, so timing tolerance is explicit and generous"
+  },
+  "tolerance": 0.05,
+  "tolerances": {
+    "seconds.median": 0.35,
+    "rss_kb": 0.1
+  },
+  "exact_metrics": [
+    "output_bytes",
+    "output_sha256",
+    "counters"
+  ],
+  "tolerance_note": "default tolerance is 5% (top-level field); deterministic output_bytes, output_sha256 and counters are always exact; noisy seconds.median uses 35% and rss_kb 10% under host load (override with --tolerance, --seconds-tolerance, --rss-tolerance)",
+  "results": [
+    {
+      "case": "generated-dvi",
+      "document": "/home/nzinfo/src.typographia/prelum-project/prelum/target/bench/bench-1200.tex",
+      "target": "dvi",
+      "command": [
+        "/home/nzinfo/src.typographia/prelum-project/prelum/target/release/prelum",
+        "/home/nzinfo/src.typographia/prelum-project/prelum/target/bench/bench-1200.tex",
+        "-T",
+        "dvi",
+        "-o",
+        "/home/nzinfo/src.typographia/prelum-project/prelum/target/bench/bench-1200.dvi",
+        "--output-directory",
+        "/home/nzinfo/src.typographia/prelum-project/prelum/target/bench",
+        "--font-dir",
+        "/usr/share/texlive/texmf-dist/fonts/tfm/public/cm",
+        "--font-dir",
+        "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm"
+      ],
+      "runs": 5,
+      "seconds": {
+        "median": 0.0337,
+        "min": 0.0273,
+        "max": 0.0463
+      },
+      "rss_kb": 10944,
+      "output_bytes": 85308,
+      "output_sha256": "34300776d11270cad228a518039d5ad1526769f65258d8bffbe4bc71350bbf9b",
+      "exit_code": 0,
+      "counters": {
+        "steps": 729,
+        "save": 0,
+        "groups": 0,
+        "assigns": 6,
+        "scanned": 0
+      }
+    },
+    {
+      "case": "generated-svg",
+      "document": "/home/nzinfo/src.typographia/prelum-project/prelum/target/bench/bench-1200.tex",
+      "target": "svg",
+      "command": [
+        "/home/nzinfo/src.typographia/prelum-project/prelum/target/release/prelum",
+        "/home/nzinfo/src.typographia/prelum-project/prelum/target/bench/bench-1200.tex",
+        "-T",
+        "svg",
+        "-o",
+        "/home/nzinfo/src.typographia/prelum-project/prelum/target/bench/bench-1200.svg",
+        "--output-directory",
+        "/home/nzinfo/src.typographia/prelum-project/prelum/target/bench",
+        "--outlines",
+        "--font-dir",
+        "/usr/share/texlive/texmf-dist/fonts/tfm/public/cm",
+        "--font-dir",
+        "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm"
+      ],
+      "runs": 5,
+      "seconds": {
+        "median": 0.2471,
+        "min": 0.175,
+        "max": 0.2873
+      },
+      "rss_kb": 21692,
+      "output_bytes": 9330039,
+      "output_sha256": "dfa8c8d7e12f8a640bfd47e6b847a8ac1ea6d9b9730592b791f9050c00a2b86d",
+      "exit_code": 0,
+      "counters": {
+        "steps": 729,
+        "save": 0,
+        "groups": 0,
+        "assigns": 6,
+        "scanned": 0
+      }
+    },
+    {
+      "case": "article-dvi",
+      "document": "/home/nzinfo/src.typographia/prelum-project/prelum/corpus/latex2e/article.tex",
+      "target": "dvi",
+      "command": [
+        "/home/nzinfo/src.typographia/prelum-project/prelum/target/release/prelum",
+        "/home/nzinfo/src.typographia/prelum-project/prelum/corpus/latex2e/article.tex",
+        "-T",
+        "dvi",
+        "-o",
+        "/home/nzinfo/src.typographia/prelum-project/prelum/target/bench/article.dvi",
+        "--output-directory",
+        "/home/nzinfo/src.typographia/prelum-project/prelum/target/bench",
+        "--format",
+        "/home/nzinfo/src.typographia/prelum-project/prelum/target/latex-testfiles/latex.fmt",
+        "--font-dir",
+        "/usr/share/texlive/texmf-dist/fonts/tfm/public/cm",
+        "--font-dir",
+        "/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm",
+        "--input-dir",
+        "/home/nzinfo/src.typographia/prelum-project/prelum/target/latex",
+        "--input-dir",
+        "/home/nzinfo/src.typographia/prelum-project/refs/macros/latex2e/base",
+        "--input-dir",
+        "/home/nzinfo/src.typographia/prelum-project/refs/macros/latex2e/support",
+        "--input-dir",
+        "/home/nzinfo/src.typographia/prelum-project/refs/macros/latex2e/texmf/tex/latex/l3kernel",
+        "--input-dir",
+        "/home/nzinfo/src.typographia/prelum-project/refs/macros/latex2e/texmf/tex/latex/l3packages",
+        "--input-dir",
+        "/home/nzinfo/src.typographia/prelum-project/refs/macros/latex2e/texmf/tex/latex/latexconfig",
+        "--input-dir",
+        "/home/nzinfo/src.typographia/prelum-project/refs/macros/latex2e/texmf/tex/generic/unicode-data"
+      ],
+      "runs": 5,
+      "seconds": {
+        "median": 0.3573,
+        "min": 0.3453,
+        "max": 0.3831
+      },
+      "rss_kb": 59820,
+      "output_bytes": 164,
+      "output_sha256": "b07471b36a0971317fd981401b3cf21ee16b7de543c99b7dbf8c6c70f7da6f72",
+      "exit_code": 0,
+      "counters": {
+        "steps": 10234,
+        "save": 0,
+        "groups": 0,
+        "assigns": 32877,
+        "scanned": 925
+      }
+    }
+  ]
+}

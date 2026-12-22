@@ -79,6 +79,7 @@ REQUIRED_INSTALLERS = [
     "graphics/graphics.ins",
     "tools/tools.ins",
     "latex-lab/latex-lab.ins",
+    "cyrillic/cyrlatex.ins",
 ]
 REQUIRED_OUTPUTS = [
     "amsmath.sty",
@@ -86,6 +87,8 @@ REQUIRED_OUTPUTS = [
     "array.sty",
     "latex-lab-testphase-block.sty",
     "latex2e-first-aid-for-external-files.ltx",
+    "ot2enc.def",
+    "t2aenc.def",
 ]
 
 

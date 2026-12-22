@@ -1,0 +1,17 @@
+% GATE-03 matrix: character protrusion margin kerns and expansion codes (pdfTeX).
+% package-matrix: personalities=pdftex
+\documentclass{article}
+\pagestyle{empty}
+\begin{document}
+\pdfprotrudechars=2
+\lpcode\font`\A=100
+\rpcode\font`\A=100
+\setbox0=\vbox{\hsize=20pt \noindent A\par}
+\setbox2=\vbox{\unvbox0\global\setbox3=\lastbox}
+\typeout{MATRIX-OUTPUT-BEGIN}
+\typeout{protrusion|lp=\the\lpcode\font`\A|rp=\the\rpcode\font`\A}
+\typeout{protrusion|lk=\the\dimexpr\leftmarginkern3\relax|rk=\the\dimexpr\rightmarginkern3\relax}
+\typeout{protrusion|wd=\the\wd3|ht=\the\ht3|dp=\the\dp3}
+\typeout{MATRIX-OUTPUT-END}
+\noindent\box3\par
+\end{document}

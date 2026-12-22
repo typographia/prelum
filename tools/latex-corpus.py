@@ -22,6 +22,10 @@ import shutil
 import subprocess
 import sys
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+
+import texref
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 REFS = ROOT.parent / "refs"
 LATEX_SRC = REFS / "macros/latex2e/base"
@@ -63,37 +67,9 @@ def latex_inputs(latex_dir: pathlib.Path, work: pathlib.Path) -> list[pathlib.Pa
     return dirs
 
 
-def font_dirs(given: list[str], work: pathlib.Path) -> list[pathlib.Path]:
-    dirs = [pathlib.Path(path) for path in given]
-    if not dirs:
-        required = {
-            "cmr10",
-            "cmmi10",
-            "cmsy10",
-            "cmex10",
-            "line10",
-            "lcircle10",
-            "cmtt10",
-            "cmss10",
-            "cmbx10",
-            "cmti10",
-            "cmsl10",
-            "cmcsc10",
-            "cmmib10",
-            "cmbsy10",
-        }
-        for root in (
-            pathlib.Path("/usr/share/texlive/texmf-dist/fonts/tfm"),
-            pathlib.Path("/usr/share/texmf/fonts/tfm"),
-            pathlib.Path("/usr/local/texlive/texmf-dist/fonts/tfm"),
-            pathlib.Path("C:/msys64/ucrt64/share/texmf-dist/fonts/tfm"),
-        ):
-            if not root.is_dir():
-                continue
-            for found in root.rglob("*.tfm"):
-                if found.stem in required and found.parent not in dirs:
-                    dirs.append(found.parent)
-    return [path for path in dirs if path.is_dir()]
+def font_dirs(given: list[str], work: pathlib.Path, roots=None) -> list[pathlib.Path]:
+    """TFM directories: explicit ones, else generic TFM-root discovery."""
+    return texref.tfm_font_dirs(given, roots)
 
 
 def prepare_work(latex_dir: pathlib.Path, work: pathlib.Path) -> None:

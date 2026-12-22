@@ -120,6 +120,30 @@ def option(opts: str, name: str) -> str | None:
     return None
 
 
+def display_only(opts: str) -> bool:
+    """Whether a `codeexample` option shows code without executing it.
+
+    pgf's `code only` and `multipage` options both set `\\code@executefalse`
+    (`pgfmanual-en-macros.tex:1619,1621`): the block is a listing, not a
+    document to run.  `multipage` is used for raw SVG listings such as
+    `library-rdf/026`, whose `#` characters would otherwise be set in
+    horizontal mode and fail in every engine.  `setup code` is handled
+    before this check, because a `setup code, multipage` block still
+    contributes the definitions later examples rely on.
+    """
+    if option(opts, "code only") is not None:
+        return True
+    if option(opts, "multipage") is not None:
+        return True
+    execute = option(opts, "execute code")
+    return execute is not None and execute.strip().lower() in {
+        "false",
+        "0",
+        "no",
+        "off",
+    }
+
+
 def stamp() -> str:
     """A short digest of this extractor.
 
@@ -402,10 +426,11 @@ def main() -> int:
                     + body
                 )
             body = alternate_image_names(body)
-            if option(opts, "code only") is not None:
-                # A `code only` block is shown but not run: it may be plain
-                # TeX or a fragment with its own \documentclass, and the
-                # manual's own extractor skips these too (extract-common.lua).
+            if display_only(opts):
+                # A `code only`/`multipage` block is shown but not run: it
+                # may be plain TeX, a raw SVG listing, or a fragment with its
+                # own \documentclass, and the manual's own extractor skips
+                # these too (extract-common.lua).
                 skipped += 1
                 continue
             else:

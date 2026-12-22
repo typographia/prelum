@@ -15,6 +15,7 @@ the ledger parser are covered by `tools/tests/test_texref.py`.
 from __future__ import annotations
 
 import dataclasses
+import os
 import pathlib
 import re
 import shutil
@@ -30,6 +31,91 @@ LEDGER_HEADER = (
     "# The gate fails on a failure not listed here and reports entries that now\n"
     "# pass so they are removed in the same change: this ledger may only shrink.\n"
 )
+
+
+# Standard TeX Live TDS roots for TFM metrics.  They are scanned generically
+# (every directory holding a `.tfm` is passed to the engine), so fonts from
+# AMS cmextra/symbols, LM/EC, and the other packages are found without a
+# hand-maintained name list.
+TFM_ROOTS = (
+    "/usr/share/texlive/texmf-dist/fonts/tfm",
+    "/usr/share/texmf/fonts/tfm",
+    "/usr/local/texlive/texmf-dist/fonts/tfm",
+    "C:/msys64/ucrt64/share/texmf-dist/fonts/tfm",
+    "C:/msys64/mingw64/share/texmf-dist/fonts/tfm",
+)
+
+
+def kpsewhich_tfm_roots() -> list[pathlib.Path]:
+    """Directories kpathsea searches for TFM files, when available."""
+    kpse = shutil.which("kpsewhich")
+    if kpse is None:
+        return []
+    try:
+        done = subprocess.run(
+            [kpse, "--show-path=tfm"],
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=10,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    if done.returncode != 0:
+        return []
+    roots = []
+    for entry in done.stdout.strip().split(os.pathsep):
+        entry = entry.strip().lstrip("!")
+        if not entry or entry in (".", "./"):
+            continue
+        while entry.endswith("//"):
+            entry = entry[:-2]
+        entry = entry.rstrip("/\\")
+        if not entry:
+            continue
+        path = pathlib.Path(os.path.expanduser(entry))
+        if path.is_dir():
+            roots.append(path.resolve())
+    return roots
+
+
+def tfm_font_dirs(
+    given: list | tuple = (),
+    roots: list | tuple | None = None,
+) -> list[pathlib.Path]:
+    """TFM directories: explicit ones, else every parent of a `.tfm` file.
+
+    Scanning the roots rather than filtering for a fixed required-font list
+    finds the AMS `cmextra`/`symbols` and LM/EC metric trees the reference
+    suite loads.
+    """
+    dirs = [pathlib.Path(path).resolve() for path in given]
+    if dirs:
+        return [path for path in dirs if path.is_dir()]
+    candidates: list[pathlib.Path] = []
+    if roots is None:
+        candidates = [pathlib.Path(path) for path in TFM_ROOTS]
+        candidates.extend(kpsewhich_tfm_roots())
+    else:
+        candidates = [pathlib.Path(path) for path in roots]
+    seen_roots = set()
+    found: list[pathlib.Path] = []
+    seen = set()
+    for root in candidates:
+        try:
+            root = root.resolve()
+        except OSError:
+            continue
+        if root in seen_roots or not root.is_dir():
+            continue
+        seen_roots.add(root)
+        for tfm in sorted(root.rglob("*.tfm"), key=str):
+            parent = tfm.parent.resolve()
+            if parent in seen:
+                continue
+            seen.add(parent)
+            found.append(parent)
+    return found
 
 
 def prelum_cli(given: str | None = None) -> pathlib.Path:
@@ -114,17 +200,61 @@ def run(
     return RunRecord(done.returncode, done.stdout, done.stderr)
 
 
-_DATE_DASH = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
-_DATE_SLASH = re.compile(r"\b\d{4}/\d{2}/\d{2}\b")
-_VERSION = re.compile(r"(?<=[\s(\[])v\d+(?:\.\d+)+[A-Za-z]?")
+_DATE = re.compile(r"\d{4}[/-]\d{2}[/-]\d{2}")
+_VERSION = re.compile(r"\bv\d+\.\d+\.\d+[\w.+\-]*")
+_CLASSIC_VERSION = re.compile(r"\bv\d+\.?\d?\d?\w?")
 _OPEN_SEPARATORS = re.compile(r"\([\\/]+")
 _LINE_RULES = [
-    (re.compile(r"\bon input line \d+\.?"), "on input line ...."),
-    (re.compile(r"\binput line \d+\.?"), "input line ...."),
-    (re.compile(r"\bat line \d+\.?"), "at line ...."),
-    (re.compile(r"\bl\.\d+"), "l. ..."),
-    (re.compile(r"\bline \d+\.?\b"), "line ...."),
+    (re.compile(r"\bon input line \d+"), "on input line ..."),
+    (re.compile(r"\binput line \d+"), "input line ..."),
+    (re.compile(r"\bat lines \d+--\d+"), "at lines ..."),
+    (re.compile(r"\bat line \d+"), "at line ..."),
+    (re.compile(r"\bline \d+"), "line ..."),
 ]
+# l3build's path pattern: a path ending in a file name with an extension is
+# folded to `../name` (see build.lua/l3build-check.lua).
+_PATH_PATTERN = r"[A-Za-z0-9_]*:?/[^ <>]*/([^/()]*\.[A-Za-z0-9_]+)"
+_PATH_RULES = [
+    (re.compile(r"\(" + _PATH_PATTERN), r"(../\1"),
+    (re.compile(r"<" + _PATH_PATTERN + r">"), r"<../\1>"),
+    (re.compile(r"from " + _PATH_PATTERN + r"$"), r"from ../\1"),
+    (re.compile(r": " + _PATH_PATTERN + r"\)"), r": ../\1)"),
+    (re.compile(r"database loaded from " + _PATH_PATTERN + r"\)"),
+     r"database loaded from ../\1)"),
+    (re.compile(r'Root cache directory is "' + _PATH_PATTERN + r'"'),
+     r'Root cache directory is ".../\1"'),
+]
+_XETEX_SPECIAL = re.compile(r"^\.+\\XeTeX.{0,3}file")
+_ENC_PATH = re.compile(r"\{" + _PATH_PATTERN + r"\}")
+_FD_LINE = re.compile(r"^ *\([./\w]+\.fd[^)]*$")
+_REGISTER_TYPES = {
+    "attribute",
+    "box",
+    "bytecode",
+    "catcodetable",
+    "count",
+    "dimen",
+    "insert",
+    "language",
+    "luabytecode",
+    "luachunk",
+    "luafunction",
+    "marks",
+    "muskip",
+    "read",
+    "skip",
+    "toks",
+    "whatsit",
+    "write",
+    "XeTeXcharclass",
+}
+_REGISTER_LINE = re.compile(r"^\\[^]]+=\\([A-Za-z]+)\d+$")
+_BOX_LINE = re.compile(r"^> \\box\d+=(?:\(void\))?$")
+# l3build's default `maxprintline` (the reference suite sets
+# `max_print_line` to this when it runs an engine).  A line of exactly this
+# width is the first half of a wrapped log line unless TeX itself marked the
+# truncation with `...`.  The parameter can be lowered for unit tests.
+MAX_PRINT_LINE = 9999
 _MEMORY_NOISE = [
     re.compile(r"^Output written on .*$"),
     re.compile(r"^No pages of output\.$"),
@@ -162,14 +292,23 @@ def _strip_leading_banner(lines: list[str]) -> list[str]:
     return lines[index:]
 
 
-def normalize_transcript(text: str, *, paths: list | tuple = ()) -> str:
+def normalize_transcript(
+    text: str,
+    *,
+    paths: list | tuple = (),
+    max_print_line: int | None = MAX_PRINT_LINE,
+) -> str:
     """A transcript reduced to the behavior the suites compare.
 
     Host paths, dates, version numbers, line numbers and TeX's memory report
     are the things that change between runs and hosts; they are replaced by
     the same shapes the LaTeX2e `.tlg` files use (`....-..-..`, `v...`,
-    `line ....`).  The transformation is applied to both sides of a
+    `line ...`).  The transformation is applied to both sides of a
     comparison, so a pattern that already appears in a `.tlg` stays stable.
+    The rules mirror l3build's `normalize_log` (the reference suite's own
+    normalizer): `OMIT`/`TIMO` blocks are skipped, `.fd` trace blocks are
+    dropped, `l.<N> ` becomes `l. ...`, wrapped lines are joined at
+    `max_print_line`, and register allocations/box dumps are masked.
     """
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     stripped = set()
@@ -182,26 +321,135 @@ def normalize_transcript(text: str, *, paths: list | tuple = ()) -> str:
         stripped.add(raw.replace("/", "\\"))
     prefixes = sorted(stripped, key=len, reverse=True)
     lines = _strip_leading_banner(text.split("\n"))
-    out = []
-    for raw in lines:
+    out: list[str] = []
+    lastline = ""
+    drop_fd = False
+    skipping = False
+
+    def flush(raw: str) -> str | None:
+        """Normalize one logical line; None drops it."""
+        nonlocal drop_fd
+        if drop_fd:
+            if ")" in raw:
+                drop_fd = False
+            return None
         line = raw.rstrip()
-        if any(pattern.search(line) for pattern in _MEMORY_NOISE):
-            continue
+        if line.startswith("just a message  > "):
+            line = line[len("just a message  > "):]
+        # l3build strips the l.<N> line number before deciding on wrapping.
+        line = re.sub(r"^l\.\d+ ", "l. ...", line)
+        line = re.sub(r"^l\.\d+$", "l. ...", line)
         for prefix in prefixes:
             line = line.replace(prefix, "")
-        line = _DATE_SLASH.sub("....-..-..", _DATE_DASH.sub("....-..-..", line))
+        line = _DATE.sub("....-..-..", line)
         line = _VERSION.sub("v...", line)
+        line = _CLASSIC_VERSION.sub("v...", line)
         for pattern, replacement in _LINE_RULES:
             line = pattern.sub(replacement, line)
+        # LaTeX wraps a continuation line as `(Font)             12.`.
+        line = re.sub(r"^(\([A-Za-z0-9_]+\))(\s+)\d+\.$", r"\1\2....", line)
         line = line.replace("(./", "(").replace("(.\\", "(")
+        for pattern, replacement in _PATH_RULES:
+            line = pattern.sub(replacement, line)
+        if _XETEX_SPECIAL.match(line):
+            path_re = re.compile(_PATH_PATTERN)
+            line = path_re.sub(r"../\1", line)
+        if ".enc}" in line:
+            line = _ENC_PATH.sub("", line)
         line = _OPEN_SEPARATORS.sub("(", line)
+        line = re.sub(r"^ *\[(\d)", r"[\1", line)
+        line = re.sub(r"^ *\(", "(", line)
+        if _FD_LINE.match(line):
+            drop_fd = True
+            return None
+        line = line.replace(
+            "cm, mm, dd, cc, bp, or sp", "cm, mm, dd, cc, nd, nc, bp, or sp"
+        )
+        line = line.replace(
+            "em, ex, zw, zh, in, pt, pc,", "em, ex, in, pt, pc,"
+        )
+        line = line.replace(
+            "cm, mm, dd, cc, bp, H, Q, or sp;",
+            "cm, mm, dd, cc, nd, nc, bp, or sp;",
+        )
+        line = line.replace("\\csname\\endcsname ", "\\csname\\endcsname")
+        if _REGISTER_LINE.match(line):
+            kind = _REGISTER_LINE.match(line).group(1)
+            if kind in _REGISTER_TYPES:
+                line = re.sub(r"\d+$", "...", line)
+        if _BOX_LINE.match(line):
+            line = re.sub(r"\d+=", "...=", line)
+        # A few remaining l3build tidy-ups (Lua function ids, cache wording).
+        if line.startswith("Lua function"):
+            line = re.sub(r"= \d+$", "= ...", line)
+            line = re.sub(r"= \d+\)", "= ...)", line)
+        if "luacall" in line:
+            line = re.sub(r"luacall \d+\.", "luacall ....", line)
+        line = line.replace("save cache:", "load cache:")
+        # Tidy control characters to TeX's ^^ notation.
+        line = "".join(
+            "^^" + chr(64 + ord(char))
+            if ord(char) < 32
+            else ("^^?" if ord(char) == 127 else char)
+            for char in line
+        )
         line = line.rstrip()
-        if line:
-            out.append(line)
+        if any(pattern.search(line) for pattern in _MEMORY_NOISE):
+            return None
+        return line
+
+    for raw in lines:
+        line = raw.rstrip("\r")
+        if line == "END-TEST-LOG" or re.match(
+            r"^Here is how much of .*TeX's memory you used:", line
+        ):
+            break
+        if line in ("OMIT", "just a message  > OMIT"):
+            skipping = True
+            continue
+        if line.startswith(")") and line[1:].strip() == "TIMO":
+            skipping = False
+            continue
+        if line == "TIMO" or line == "just a message  > TIMO":
+            skipping = False
+            continue
+        if skipping:
+            continue
+        if drop_fd:
+            if ")" in line:
+                drop_fd = False
+            continue
+        if line.startswith("just a message  > "):
+            line = line[len("just a message  > "):]
+        line = re.sub(r"^l\.\d+ ", "l. ...", line)
+        line = re.sub(r"^l\.\d+$", "l. ...", line)
+        # Wrap only the raw line, before date/path/register rewrites can
+        # change its width (l3build's order).
+        if (
+            max_print_line
+            and len(line) == max_print_line
+            and not line.endswith("...")
+        ):
+            lastline = lastline + line
+            continue
+        if lastline:
+            line = lastline + line
+            lastline = ""
+            # The pending prefix was already line-number normalized.
+            pending = True
+        else:
+            pending = False
+        normalized = flush(line)
+        if normalized is not None:
+            if normalized:
+                out.append(normalized)
+    if lastline:
+        normalized = flush(lastline)
+        if normalized:
+            out.append(normalized)
     while out and not out[-1]:
         out.pop()
     return "\n".join(out)
-
 
 def extract_test_body(text: str) -> str:
     """The part of a LaTeX `.lvt` log or `.tlg` between its header markers.
@@ -259,10 +507,31 @@ def load_ledger(path: pathlib.Path) -> list[str]:
     return sorted(cases)
 
 
+def ledger_newline(path: pathlib.Path) -> str:
+    """The existing ledger's line ending, so a rewrite keeps its bytes' style."""
+    if not path.exists():
+        return "\n"
+    data = path.read_bytes()[:4096]
+    if b"\r\n" in data:
+        return "\r\n"
+    if b"\r" in data:
+        return "\r"
+    return "\n"
+
+
 def write_ledger(path: pathlib.Path, suite: str, cases) -> None:
-    lines = [LEDGER_HEADER.format(suite=suite).rstrip("\n")]
-    lines.extend(sorted(set(cases)))
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    newline = ledger_newline(path)
+    header = []
+    if path.exists():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if not line.startswith("#"):
+                break
+            header.append(line)
+    if not header:
+        header = LEDGER_HEADER.format(suite=suite).rstrip("\n").split("\n")
+    lines = header + sorted(set(cases))
+    with path.open("w", encoding="utf-8", newline="") as out:
+        out.write(newline.join(lines) + newline)
 
 
 def judge(
@@ -280,14 +549,32 @@ def judge(
     a short reason.  A failure absent from the ledger is a new failure and
     fails the gate; a ledger entry that now passes is reported so it can be
     deleted from the ledger in the same change.  `record=True` is the
-    explicit maintainer action that writes the observed failures as the new
-    ledger; it is never the default.
+    explicit maintainer action that removes entries that now pass from an
+    existing ledger; it never drops unrun entries and refuses to add a new
+    failure (fix the engine or transcript instead).  A missing or empty
+    ledger may still be seeded explicitly.  It is never the default.
     """
     extra = "".join(f"; {note}" for note in notes or [])
     if record:
-        write_ledger(ledger_path, suite, failed.keys())
+        existing = set(load_ledger(ledger_path))
+        new = sorted(set(failed) - existing)
+        if existing and new:
+            for case in new[:5]:
+                print(f"   new failure {case}: {failed[case]}")
+            print(
+                f"FAIL {suite}: refusing to record {len(new)} new "
+                f"failure{'s' if len(new) != 1 else ''}, first {new[0]}: "
+                f"{failed[new[0]]}"
+            )
+            return 1
+        updated = (existing - seen) | set(failed)
+        write_ledger(ledger_path, suite, updated)
         passed = len(seen) - len(failed)
-        print(f"ok   {suite}: {passed} passed, {len(failed)} known failures recorded{extra}")
+        removed = len(existing - updated) if existing else 0
+        print(
+            f"ok   {suite}: {passed} passed, {len(failed)} known failures recorded"
+            f"{f', {removed} removed' if removed else ''}{extra}"
+        )
         return 0
     known = set(load_ledger(ledger_path))
     new = sorted(set(failed) - known)

@@ -1,0 +1,12 @@
+# Known failures for package-matrix.
+# One case id per line; blank lines and lines starting with # are ignored.
+# The gate fails on a failure not listed here and reports entries that now
+# pass so they are removed in the same change: this ledger may only shrink.
+# Provenance: recorded 2026-12-21 from the full 6-case J12 shaping matrix
+# (fontspec, unicode-math, polyglossia x xetex,luatex) with the release CLI
+# and cached v15 formats (--no-build-format): 0 passed, 3 xetex failures
+# recorded; the 3 luatex cases were SKIPped because reference lualatex could
+# not load lmroman10-regular metrics/luaotfload on this host.
+fontspec:xetex
+polyglossia:xetex
+unicode-math:xetex

@@ -3,8 +3,9 @@
 
     tools/pgf-vectors.py CORPUS_DIR [--chapter NAME] [--work DIR]
 
-A block that only LuaTeX can set is run with `--lua`, so the engine has to
-be built with that feature: `cargo build --release -p prelum-cli --features
+A block that only LuaTeX can set is run with `--personality luatex --lua`,
+against a luatex format built beside the pdftex one, so the engine has to be
+built with the `lua` feature: `cargo build --release -p prelum-cli --features
 lua`.  The verdict that says so is written by the pass that classified the
 block, so a corpus takes two runs to settle.
 
@@ -25,6 +26,7 @@ import importlib.util
 import os
 import pathlib
 import resource
+import shutil
 import subprocess
 import sys
 
@@ -146,6 +148,46 @@ compare = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(compare)
 
 
+def ensure_luatex_format(fmt: pathlib.Path) -> None:
+    """Build the LuaTeX format when it is missing or older than the engine.
+
+    A format names the personality that wrote it, so the pdfTeX image cannot
+    serve a LuaTeX run; `--personality luatex --lua` needs its own format.
+    """
+    built = compare.engine()
+    if fmt.exists() and fmt.stat().st_mtime >= built.stat().st_mtime:
+        return
+    print(f"building {fmt} (older than {built.name})", flush=True)
+    fmt.parent.mkdir(parents=True, exist_ok=True)
+    work = fmt.parent / f".build-luatex-{os.getpid()}"
+    work.mkdir(parents=True, exist_ok=True)
+    try:
+        args = [
+            str(built),
+            "--personality", "luatex",
+            "--lua",
+            "-ini",
+            str(TEXLIVE / "tex/latex/base/latex.ltx"),
+            "--output-directory", str(work),
+            "--jobname", "latex-luatex",
+        ] + compare.dirs("--input-dir") + compare.dirs("--font-dir")
+        # The system LaTeX kernel inputs `glyphtounicode`, which lives a
+        # level beside the other generic trees this corpus searches.
+        for extra in (
+            TEXLIVE / "tex/generic/pdftex",
+            compare.REFS / "macros/latex2e/support",
+        ):
+            if extra.is_dir():
+                args += ["--input-dir", str(extra)]
+        run = subprocess.run(args, capture_output=True, text=True, errors="replace")
+        written = work / "latex-luatex.fmt"
+        if run.returncode != 0 or not written.exists():
+            sys.exit("the luatex format does not build: " + run.stderr.strip())
+        written.replace(fmt)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("corpus", type=pathlib.Path)
@@ -159,6 +201,8 @@ def main() -> int:
     engine = compare.engine()
     fmt = ROOT / "target" / "latex.fmt"
     compare.ensure_format(fmt)
+    luatex_fmt = ROOT / "target" / "latex-luatex.fmt"
+    luatex_ready = False
     dirs = compare.dirs("--input-dir") + compare.dirs("--font-dir")
     for program in TYPE1 + VF:
         for root in (TEXLIVE, DEBIAN):
@@ -217,7 +261,11 @@ def main() -> int:
         verdict = work / f"{stem}.corpus-fail"
         known = cached_verdict(verdict, args.corpus)
         lua = known == "lua"
-        extra = ["--lua"] if lua else []
+        if lua and not luatex_ready:
+            ensure_luatex_format(luatex_fmt)
+            luatex_ready = True
+        run_fmt = luatex_fmt if lua else fmt
+        extra = ["--personality", "luatex", "--lua"] if lua else []
         stamp = max(engine.stat().st_mtime, tex.stat().st_mtime)
         fresh = ok.exists() and ok.stat().st_mtime >= stamp
         for target, out in (("dvi", dvi), ("svg", svg)):
@@ -227,7 +275,7 @@ def main() -> int:
                 search = dirs + [x for d in shared_dirs(work) for x in ("--input-dir", d)]
                 run = subprocess.run(
                     [str(engine), "-T", target, "--outlines", "-o", str(out), str(tex),
-                     "--format", str(fmt)] + extra + search,
+                     "--format", str(run_fmt)] + extra + search,
                     capture_output=True, text=True, cwd=str(work), timeout=args.timeout,
                     preexec_fn=capped,
                 )

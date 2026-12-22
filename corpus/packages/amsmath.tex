@@ -1,0 +1,11 @@
+% GATE-01 matrix: amsmath package (tiny, deterministic).
+\documentclass{article}
+\usepackage{amsmath}
+\pagestyle{empty}
+\begin{document}
+\setbox0=\hbox{$\begin{aligned}a&=b+c\\d&=e-f\end{aligned}$}
+\typeout{MATRIX-OUTPUT-BEGIN}
+\typeout{amsmath|wd=\the\wd0|ht=\the\ht0|dp=\the\dp0}
+\typeout{MATRIX-OUTPUT-END}
+\noindent\box0\par
+\end{document}

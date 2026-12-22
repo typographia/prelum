@@ -29,9 +29,31 @@ EQTB = ROOT / "crates" / "prelum-expand" / "src" / "eqtb.rs"
 
 PRIMITIVE = re.compile(r'primitive\("([A-Za-z]+)"')
 LUATEX_PRIMITIVE = re.compile(r'primitive_luatex\("([a-z]+)"')
+CH_BLOCK = re.compile(r"@x[^\n]*\n(.*?)@y\n(.*?)@z", re.S)
+
+
+def ch_primitives(text: str) -> set:
+    """Primitives a web2c change file adds.
+
+    A change file's @y text repeats the surrounding unchanged lines from
+    tex.web (for example tracingstacklevels.ch restates the
+    `primitive("tracingcharsubdef", ...)` call it extends), so take only
+    names that appear in @y but not in the matching @x block.
+    """
+    names = set()
+    for old, new in CH_BLOCK.findall(text):
+        names |= set(PRIMITIVE.findall(new)) - set(PRIMITIVE.findall(old))
+    return names
+
+
+# The third element is a regex, or `None` for a web2c .ch change file.
 SOURCES = [
     ("tex.web", "tex.web", PRIMITIVE),
     ("etexdir/etex.ch", "etexdir/etex.ch", PRIMITIVE),
+    ("showstream.ch", "showstream.ch", None),
+    ("partoken.ch", "partoken.ch", None),
+    ("tracingstacklevels.ch", "tracingstacklevels.ch", None),
+    ("euptexdir/suppresserrors.ch", "euptexdir/suppresserrors.ch", None),
     ("pdftexdir/pdftex.web", "pdftexdir/pdftex.web", PRIMITIVE),
     ("xetexdir/xetex.web", "xetexdir/xetex.web", PRIMITIVE),
     ("luatexdir/tex/commands.c", "luatexdir/tex/commands.c", LUATEX_PRIMITIVE),
@@ -60,7 +82,11 @@ def reference() -> dict:
         path = REFS / name
         if not path.exists():
             continue
-        found[label] = set(pattern.findall(path.read_text(encoding="utf-8", errors="ignore")))
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        if pattern is None:
+            found[label] = ch_primitives(text)
+        else:
+            found[label] = set(pattern.findall(text))
     return found
 
 

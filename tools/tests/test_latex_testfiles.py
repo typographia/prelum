@@ -1,10 +1,12 @@
 import contextlib
 import importlib.util
 import io
+import os
 import pathlib
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 TOOLS = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(TOOLS))
@@ -118,6 +120,28 @@ class ConfigTest(unittest.TestCase):
             self.assertEqual(skipped, ["luatex"])
             self.assertEqual(support, root / "testfiles/helpers")
 
+    def test_luatex_only_config_is_discovered_and_mixed_is_opt_in(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            self.make_tree(root)
+            (root / "config-luatex.lua").write_text(
+                'checkengines = {"luatex"}\nstdengine = "luatex"\n',
+                encoding="utf-8",
+            )
+            settings, testdir, support, cases, skipped = ltf.discover_cases(
+                root, "config-luatex"
+            )
+            self.assertEqual([case[0] for case in cases], ["config-luatex:alpha:luatex"])
+            self.assertEqual(skipped, [])
+            settings, testdir, support, cases, skipped = ltf.discover_cases(
+                root, "config-xetex", include_luatex=True
+            )
+            self.assertEqual(
+                [case[0] for case in cases],
+                ["config-xetex:alpha:xetex", "config-xetex:alpha:luatex"],
+            )
+            self.assertEqual(skipped, [])
+
     def test_expected_transcript_selection_prefers_engine_variant(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
@@ -163,6 +187,250 @@ class CompareTest(unittest.TestCase):
             passed, reason = ltf.compare_log("no marker\n", expected, root, [])
             self.assertFalse(passed)
             self.assertIn("START-TEST-LOG", reason)
+
+
+class FormatTest(unittest.TestCase):
+    def header(self, personality_byte):
+        return ltf.FORMAT_MAGIC + b"\x00\x00\x00\x0d" + b"\x00" * 8 + bytes([personality_byte])
+
+    def test_format_path_is_per_personality(self):
+        work = pathlib.Path("/tmp/work")
+        self.assertEqual(ltf.format_path(work, "pdftex"), work / "latex.fmt")
+        self.assertEqual(ltf.format_path(work, "etex"), work / "latex.fmt")
+        self.assertEqual(ltf.format_path(work, "xetex"), work / "latex-xetex.fmt")
+        self.assertEqual(ltf.format_path(work, "luatex"), work / "latex-luatex.fmt")
+
+    def test_format_personality_reads_header(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            path = root / "latex-xetex.fmt"
+            path.write_bytes(self.header(1))
+            self.assertEqual(ltf.format_personality(path), "xetex")
+            path.write_bytes(self.header(2))
+            self.assertEqual(ltf.format_personality(path), "luatex")
+            self.assertIsNone(ltf.format_personality(root / "missing.fmt"))
+            path.write_bytes(b"not a format at all")
+            self.assertIsNone(ltf.format_personality(path))
+
+    def test_format_is_current_checks_personality_and_newness(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            source = root / "latex.ltx"
+            source.write_text("\\relax\n", encoding="utf-8")
+            fmt = root / "latex-xetex.fmt"
+            fmt.write_bytes(self.header(1))
+            os.utime(source, ns=(1_000_000_000, 1_000_000_000))
+            os.utime(fmt, ns=(2_000_000_000, 2_000_000_000))
+            self.assertTrue(ltf.format_is_current(fmt, "xetex", [source]))
+            self.assertFalse(ltf.format_is_current(fmt, "pdftex", [source]))
+            os.utime(source, ns=(3_000_000_000, 3_000_000_000))
+            self.assertFalse(ltf.format_is_current(fmt, "xetex", [source]))
+
+    def test_build_format_uses_personality_specific_args_and_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            latex_dir = root / "latex"
+            latex_dir.mkdir()
+            (latex_dir / "latex.ltx").write_text("\\relax\n", encoding="utf-8")
+            work = root / "work"
+            calls = []
+
+            def fake_run(binary, args, timeout=None):
+                calls.append(list(args))
+                jobname = args[args.index("--jobname") + 1]
+                directory = pathlib.Path(
+                    args[args.index("--output-directory") + 1]
+                )
+                if "--personality" in args:
+                    personality = args[args.index("--personality") + 1]
+                    byte = {"xetex": 1, "luatex": 2}.get(personality, 0)
+                else:
+                    byte = 0
+                (directory / f"{jobname}.fmt").write_bytes(self.header(byte))
+                return ltf.texref.RunRecord(1, "diagnostics", "")
+
+            with mock.patch.object(ltf.texref, "run", side_effect=fake_run):
+                ok, reason = ltf.build_format(
+                    pathlib.Path("prelum"),
+                    latex_dir,
+                    work,
+                    [],
+                    [],
+                    10.0,
+                    personality="xetex",
+                )
+            self.assertTrue(ok, reason)
+            self.assertEqual(
+                calls[0],
+                [
+                    "--personality",
+                    "xetex",
+                    "-ini",
+                    str(latex_dir / "latex.ltx"),
+                    "--output-directory",
+                    str(work),
+                    "--jobname",
+                    "latex-xetex",
+                ],
+            )
+            self.assertEqual(ltf.format_personality(work / "latex-xetex.fmt"), "xetex")
+
+    def test_build_format_luatex_uses_personality_lua_and_stem(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            latex_dir = root / "latex"
+            latex_dir.mkdir()
+            (latex_dir / "latex.ltx").write_text("\\relax\n", encoding="utf-8")
+            work = root / "work"
+            calls = []
+
+            def fake_run(binary, args, timeout=None):
+                calls.append(list(args))
+                jobname = args[args.index("--jobname") + 1]
+                directory = pathlib.Path(
+                    args[args.index("--output-directory") + 1]
+                )
+                (directory / f"{jobname}.fmt").write_bytes(self.header(2))
+                return ltf.texref.RunRecord(0, "", "")
+
+            with mock.patch.object(ltf.texref, "run", side_effect=fake_run):
+                ok, reason = ltf.build_format(
+                    pathlib.Path("prelum"),
+                    latex_dir,
+                    work,
+                    [],
+                    [],
+                    10.0,
+                    personality="luatex",
+                )
+            self.assertTrue(ok, reason)
+            self.assertEqual(
+                calls[0],
+                [
+                    "--personality",
+                    "luatex",
+                    "--lua",
+                    "-ini",
+                    str(latex_dir / "latex.ltx"),
+                    "--output-directory",
+                    str(work),
+                    "--jobname",
+                    "latex-luatex",
+                ],
+            )
+            self.assertEqual(ltf.format_personality(work / "latex-luatex.fmt"), "luatex")
+
+    def test_run_case_luatex_passes_personality_and_lua(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            testdir = root / "tests"
+            support = root / "support"
+            testdir.mkdir()
+            support.mkdir()
+            (testdir / "alpha.lvt").write_text("\\END\n", encoding="utf-8")
+            (testdir / "alpha.tlg").write_text(
+                "Don't change this file in any respect.\nbody\n", encoding="utf-8"
+            )
+            fmt = root / "latex-luatex.fmt"
+            fmt.write_bytes(self.header(2))
+            calls = []
+
+            def fake_run(binary, args, **kwargs):
+                calls.append(list(args))
+                directory = pathlib.Path(
+                    args[args.index("--output-directory") + 1]
+                )
+                stem = args[args.index("--jobname") + 1]
+                (directory / f"{stem}.log").write_text(
+                    "START-TEST-LOG\n"
+                    "This is a generated file.\n"
+                    "Don't change this file in any respect.\n"
+                    "body\n"
+                    "END-TEST-LOG\n",
+                    encoding="utf-8",
+                )
+                return ltf.texref.RunRecord(0, "", "")
+
+            with mock.patch.object(ltf.texref, "run", side_effect=fake_run):
+                ident, reason = ltf.run_case(
+                    ("config:alpha:luatex", "base", "build", "alpha", "luatex"),
+                    binary=pathlib.Path("prelum"),
+                    fmt=fmt,
+                    tests_root=root / "work",
+                    testdir=testdir,
+                    support=support,
+                    inputs=[],
+                    fonts=[],
+                    checkruns=1,
+                    timeout=10.0,
+                )
+            self.assertEqual(ident, "config:alpha:luatex")
+            self.assertIsNone(reason, reason)
+            args = calls[0]
+            self.assertEqual(args[args.index("--personality") + 1], "luatex")
+            self.assertIn("--lua", args)
+
+    def test_transitive_dependencies_add_their_directories(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            first = root / "first.sty"
+            second = root / "second.sty"
+            first.write_text("\\RequirePackage{second}\n", encoding="utf-8")
+            second.write_text("no dependencies\n", encoding="utf-8")
+            cache = {"second.sty": second}
+
+            def fake_resolve(names, kpse, cache=None):
+                found = {}
+                for name in names:
+                    found[name] = cache.get(name) if cache is not None else None
+                return found
+
+            with mock.patch.object(ltf, "resolve_via_kpsewhich", side_effect=fake_resolve):
+                dirs = ltf.resolve_dependency_dirs([first], "kpsewhich", cache)
+            self.assertEqual(dirs, [root.resolve()])
+
+    def test_lua_feature_reason_reports_missing_feature(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            missing = root / "missing-lua"
+            missing.write_text(
+                "#!/usr/bin/env python3\n"
+                "print('prelum: --lua needs a build with the `lua` feature')\n",
+                encoding="utf-8",
+            )
+            missing.chmod(0o755)
+            reason = ltf.lua_feature_reason(missing, timeout=10.0)
+            self.assertIsNotNone(reason)
+            self.assertIn("lua", reason)
+            present = root / "with-lua"
+            present.write_text("#!/usr/bin/env python3\n", encoding="utf-8")
+            present.chmod(0o755)
+            self.assertIsNone(ltf.lua_feature_reason(present, timeout=10.0))
+
+    def test_generic_font_discovery_wrapper(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            extra = root / "public" / "amsfonts" / "cmextra"
+            lm = root / "public" / "lm"
+            extra.mkdir(parents=True)
+            lm.mkdir(parents=True)
+            (extra / "cmex7.tfm").write_bytes(b"tfm")
+            (lm / "ec-lmr10.tfm").write_bytes(b"tfm")
+            self.assertEqual(
+                ltf.font_dirs([], roots=[root]),
+                [extra.resolve(), lm.resolve()],
+            )
+
+
+class CliPathTest(unittest.TestCase):
+    def test_relative_cli_path_is_resolved(self):
+        relative = pathlib.Path("tools") / "missing-prelum"
+        self.assertEqual(
+            ltf.cli(str(relative)),
+            (pathlib.Path.cwd() / relative).resolve(),
+        )
+        absolute = pathlib.Path("/tmp/prelum-cli")
+        self.assertEqual(ltf.cli(str(absolute)), absolute)
 
 
 class PrepareTest(unittest.TestCase):

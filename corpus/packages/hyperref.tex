@@ -1,0 +1,12 @@
+% GATE-01 matrix: hyperref package (tiny, deterministic; no network).
+\documentclass{article}
+\usepackage{hyperref}
+\hypersetup{pdftitle={Matrix hyperref},pdfauthor={Prelum}}
+\pagestyle{empty}
+\begin{document}
+\setbox0=\hbox{\href{https://example.invalid/}{link}}
+\typeout{MATRIX-OUTPUT-BEGIN}
+\typeout{hyperref|wd=\the\wd0|ht=\the\ht0|dp=\the\dp0}
+\typeout{MATRIX-OUTPUT-END}
+\noindent\box0\par
+\end{document}

@@ -1,0 +1,13 @@
+% GATE-01 matrix: polyglossia package (XeTeX/LuaTeX only).
+% package-matrix: personalities=xetex,luatex
+\documentclass{article}
+\usepackage{polyglossia}
+\setdefaultlanguage{english}
+\pagestyle{empty}
+\begin{document}
+\setbox0=\hbox{polyglossia}
+\typeout{MATRIX-OUTPUT-BEGIN}
+\typeout{polyglossia|wd=\the\wd0|ht=\the\ht0|dp=\the\dp0}
+\typeout{MATRIX-OUTPUT-END}
+\noindent\box0\par
+\end{document}

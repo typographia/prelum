@@ -13,6 +13,8 @@
 # The binary is built non-PIE into target/profile so that the addresses in a
 # jemalloc dump are the addresses in the file.  The output goes to
 # target/profile-work unless PRELUM_PROFILE_DIR says otherwise.
+# PRELUM_PROFILE_PROFILE=release profiles the optimized binary (debug is the
+# default, matching the original heap notes).
 #
 # Fonts default to the two TeX Live directories a cmr10 document needs;
 # PRELUM_PROFILE_FONTS takes a colon-separated list instead.
@@ -29,11 +31,27 @@ shift 2
 
 cd "$(dirname "$0")/.."
 work=${PRELUM_PROFILE_DIR:-target/profile-work}
-bin=target/profile/debug/prelum
+profile=${PRELUM_PROFILE_PROFILE:-debug}
+case $profile in
+    debug|release) ;;
+    *)
+        echo "profile: PRELUM_PROFILE_PROFILE must be debug or release" >&2
+        exit 2
+        ;;
+esac
+bin="target/profile/$profile/prelum"
 mkdir -p "$work"
 
-RUSTFLAGS="-C relocation-model=static -C force-frame-pointers=yes" \
-    cargo build -p prelum-cli --target-dir target/profile >/dev/null
+case $profile in
+    debug)
+        RUSTFLAGS="-C relocation-model=static -C force-frame-pointers=yes" \
+            cargo build -p prelum-cli --target-dir target/profile >/dev/null
+        ;;
+    release)
+        RUSTFLAGS="-C relocation-model=static -C force-frame-pointers=yes -C debuginfo=2" \
+            cargo build --release -p prelum-cli --target-dir target/profile >/dev/null
+        ;;
+esac
 
 fonts=${PRELUM_PROFILE_FONTS:-/usr/share/texlive/texmf-dist/fonts/tfm/public/cm:/usr/share/texlive/texmf-dist/fonts/type1/public/amsfonts/cm}
 # The document's own output goes to the work directory unless the caller says

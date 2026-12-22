@@ -8,6 +8,2079 @@ Formatting: `- [x]` done or closed by a decision in `ARCH-TODO.md` (the line
 says which); `- [ ]` open.  A work item names the gate that proves it, because
 a gap without a gate is not yet a gap (ARCH-TODO §6, §9).
 
+---
+
+# Program TODO (2026-12) — three goals
+
+Canonical framing: `GOAL.md`.  Architecture decisions: `ARCH-TODO.md` §13–§18.
+Detailed findings, designs and commands: `PLAN.md`.  Checkboxes here are the
+live work queue; detailed historical ledgers remain below this section.
+
+Baseline measured 2026-12-21 (tip `0c95832` + latest submodules):
+`cargo test --workspace --release` = **1896 passed / 8 failed**;
+primitives tex 322/322, eTeX 72/72, pdfTeX 429/546, XeTeX 494/494, LuaTeX
+26/173; `latex-testfiles` = **114 pass / 1671 known failures of 1785** (all
+818 XeTeX cases fail from one harness format bug); `etrip.py` fails line 94;
+trip agreement 72/197; plain 7/7, LaTeX corpus 6/6; no PDF output; no
+incremental cache/diff code yet.
+
+## P0 — Stabilise the baseline and unlock measurement
+
+- [x] **P0-W1 — Fix workspace regressions and e-Trip ligature mismatch.**
+  Fix chained-ligature state loss in `prelum-font-tfm/src/word.rs` (affects
+  `ligature.rs`, `showbox.rs`, `prelum-par/tests/hyphen.rs`, `etrip` line 94);
+  fix negative `round_xn_over_d` in `prelum-expand/src/interp.rs`; triage
+  `trip_dumps_at_line_92`, `io.rs` wrap, `xetex_math_font` fraction values;
+  refresh `prelum-webmap` locks only after review.  Gate:
+  `cargo test --workspace --release --no-fail-fast`, `python3 tools/etrip.py`,
+  `python3 tools/trip.py`, `cargo test -p prelum-cli --features lua --test
+  article --test plain`.
+  *Status 2026-12-21:* workspace **1911 passed / 0 failed** after webmap lock
+  review/bless; `trip.py` passes; e-Trip line 94 ligature mismatch fixed and
+  the gate now proceeds to line 116 (normal/explicit kern subtype printing is
+  the next broader e-Trip parity gap, tracked under `LATEX-07`).
+  *Note 2026-12-22 (resolved):* the 57 < 72 frontier regression during active
+  W3/LATEX-04 edits was caused by `\looseness` wiring passing a zero line
+  offset: TeX starts `line_break` at `cur_line := prev_graf + 1`
+  (tex.web:17272), so the trip paragraph resumed after a display used the
+  wrong `\parshape` line and broke into two lines instead of one.  The
+  paragraph breaker now accepts `start_line` (`break_*_from` APIs), expand
+  passes `prev_graf + 1`, a regression test covers continued line numbers,
+  and `tools/trip.py` is back to **72 complaints agree (floor 72)**.
+- [x] **P0-W2 — Re-baseline ledgers/locks mechanically, preserving CRLF.**
+  `tools/latex-testfiles.baseline` and webmap lock round-trip tests; never
+  `--record` blindly over the ledger.  Gate: `tools/gates.py --strict` subset
+  plus `tools/tests/test_texref.py`.
+  *Status 2026-12-21:* `write_ledger` preserves existing header comments and
+  line endings (CRLF/LF/CR); rewriting the real baseline is byte-identical;
+  `--record` is now shrink-only: it removes passed entries, keeps unrun
+  entries, and refuses to add a new failure (explicit seed only for an
+  empty/missing ledger); CRLF/header/round-trip tests added (82 tools tests
+  pass).  Webmap lock sorted/stable round-trip test added and citation lock
+  re-blessed for marks/par/PDF citations (`tex.lock` +41, `pdftex.lock` +1).
+  *Status 2026-12-22 (follow-up):* after LATEX-04/math/par edits settled,
+  `PRELUM_BLESS=1 cargo test --release -p prelum-webmap --test webmap
+  every_citation` re-blessed the citation locks (incremental diff since last
+  note: `tex.lock` +11 lines, `xetex.lock` +5, `pdftex.lock` +1) and the normal
+  test passes; `tools/gates.py` now invokes the running Python
+  (`sys.executable`) and supports `--help` / `--only` subsets (3 tests);
+  `python3 tools/gates.py --strict --only harness,layers` passes (harness 215
+  tests + layers 0 problems).  Follow-up baseline shrink via bounded
+  `--record` removed 91 passed entries (1671 -> 1580; ltcmd 25, lthooks 47,
+  lthooks2 10, lttemplates 8, github-0424 1) with CRLF/header bytes and unrun
+  entries preserved.  Item closed.
+  *Status 2026-12-22 (baseline shrink):* shrank
+  `tools/latex-testfiles.baseline` mechanically with per-config shrink-only
+  `--record` (`--no-build-format --jobs 8 --timeout 15`, release CLI
+  `target/release/prelum` not rebuilt): removed **91** passing entries,
+  1671 -> 1580 entries, 0 added, and 0 non-target/unrun entries lost
+  (byte diff is exactly 91 deletions; CRLF/header bytes preserved).  Removals:
+  config-ltcmd 25, config-lthooks 46 + `lthooks-012` individually at
+  `--timeout 90` (~60s speed test, 47 total), config-lthooks2 10,
+  config-lttemplates 8, build:github-0424:pdftex 1.  Remaining target-config
+  ledger entries: 64 (ltcmd 10, lthooks 36 including `filehook-001`, which
+  still times out at 15s with no log, lthooks2 16, lttemplates 1,
+  github-0424:xetex 1).  `python3 -W error -m py_compile
+  tools/latex-testfiles.py` OK; full tools unittest 215 tests OK;
+  `tools/check-layers.py` 0 problems.  Remaining: run the full `--strict`
+  subset and investigate `filehook-001`.
+- [x] **P0-H1 — Build per-personality LaTeX formats in the testfiles harness.**
+  `tools/latex-testfiles.py` builds/selects `latex.fmt` for pdfTeX/etex and a
+  separately built XeTeX format (`--personality xetex -ini latex.ltx`);
+  later LuaTeX (`--personality luatex --lua`).  Unlocks all **818 XeTeX**
+  cases.  Gate: `python3 tools/latex-testfiles.py --bundle base --config build
+  --file github-0081 --jobs 1` gets a real transcript diff, not a personality
+  error.
+  *Status 2026-12-21:* implemented (`FORMAT_STEMS`, personality-byte header
+  check, freshness, per-personality builds; XeTeX format built at
+  `target/latex-testfiles/latex-xetex.fmt`); github-0081 XeTeX now writes a
+  real log and reaches transcript comparison.
+- [x] **P0-H2 — Complete l3build normalization in `tools/texref.py`.**
+  OMIT/TIMO blocks; `l.N ` → `l. ...`; `line ...` dots; `> \boxN`, register
+  allocation `\countN`/`\skipN`/`\toksN`/`\writeN`; `.fd` trace; path/trace
+  normalization; wrapped-line joining; dates/versions.  Partial port would
+  pass **112/824** existing non-XeTeX failure logs immediately.  Gate:
+  `python3 -m unittest discover -s tools/tests -p 'test_*.py'` + spot runs
+  `build:github-0081/0186`, `config-lthooks:lthooks-001`,
+  `amsmath:build:github-0734`.
+  *Status 2026-12-21:* implemented and unit-tested (57 tests); cached-log
+  check 114 -> 242 passing with 0 regressions; lthooks-001 now passes.
+  Residual engine trace spacing (`github-0022c`) is not normalization.
+- [x] **P0-H3 — Generic TFM font discovery in test/corpus harnesses.**
+  Include AMS `cmextra`/`symbols` (cmex7/cmmib7/cmbsy7/msam*/msbm*) and
+  LM/EC TFM directories, preferably via `kpsewhich`/generic root scan instead
+  of hand-listing.  Releases **56/824** logs blocked by missing fonts.  Gate:
+  `python3 tools/latex-testfiles.py --no-build-format --bundle
+  required/amsmath --config build --file amsldoc-1 --jobs 1` reaches the
+  expected transcript; rerun `tlb-binom-01`.
+  *Status 2026-12-21:* generic TFM-root scan added in `texref.tfm_font_dirs`
+  (shared by latex-testfiles/latex-corpus); `amsldoc-1` no longer reports
+  `cmex7` not loadable (remaining diff is box-width/show-output engine work).
+
+## Goal 1 — Memory and performance (`PERF-*`)
+
+- [ ] **PERF-01 — Benchmark + deterministic stats harness.**
+  Add `tools/bench.py` (median wall time, peak RSS, output sizes, wasm size),
+  release-mode profiling in `tools/profile.sh`, counters/stats surface in the
+  engine/CLI (steps, macro calls, back inputs, save work, paragraph nodes
+  cloned, TFM/glyph/outline parses, scene/SVG bytes, Lua memory), and
+  `size_of` tests.  Cases: 1,200-paragraph `doc.tex` (`-T dvi`/`-T svg`),
+  `\input expl3-code`, `library-decorations/076`, one Lua `gd-*`,
+  `article.tex`.  Gate: committed baseline JSON + no regression >5%.
+  *Status 2026-12-22:* `tools/bench.py` has schema-1 baseline loading/validation
+  (`tools/bench-baseline.json`), engine metadata (hash `ca93260d…254b14`,
+  7,218,872 bytes, `prelum 0.0.1`, CLI path/features caveat), `--timing` counters
+  (steps/save/groups/assigns/scanned) and regression checks: `output_bytes`,
+  `output_sha256` and counters exact; noisy `seconds.median`/`rss_kb` use
+  per-metric tolerances (CLI `--tolerance`, `--seconds-tolerance`,
+  `--rss-tolerance`, else baseline `tolerances`/`tolerance`, default 5%).
+  Committed calibrated baseline (`--runs 5 --timing`, release CLI
+  `target/release/prelum`, existing binary not rebuilt; host load ~34):
+  generated-dvi 0.0337s/10,944kB RSS/85,308B, generated-svg
+  0.2471s/21,692kB/9,330,039B, article-dvi 0.3573s/59,820kB/164B; deterministic
+  SHA-256 `34300776…`/`dfa8c8d7…`/`b07471b3…`; counters steps=729/10234,
+  assigns=6/32877, save=0, groups=0, scanned=0/925. Explicit baseline
+  tolerances: `seconds.median` 0.35 (shared-host 5-run median spread reached
+  ~44%), `rss_kb` 0.10; top-level default 0.05 documented in JSON.
+  Verification: `python3 tools/bench.py --baseline tools/bench-baseline.json`
+  exit 0 with no regressions (3 repeated default 5-run runs + `--timing`
+  counters run exit 0); `py_compile` OK; full
+  `python3 -m unittest discover -s tools/tests -p 'test_*.py'` 213 tests OK
+  (17 in `test_bench.py`); `tools/check-layers.py` 0 layer problems.
+  Remaining: extend counters beyond the expander timing line (macro calls,
+  back inputs, paragraph nodes cloned, TFM/glyph/outline parses, scene/SVG
+  bytes, Lua memory — expand-owned), cover remaining planned cases
+  (`expl3-code`, `library-decorations/076`, Lua `gd-*`), and host timing is
+  noisy under shared load.
+- [ ] **PERF-02 — Determinism/hot-path cleanup.**
+  Replace static `AtomicU32` gradient/pattern ids in `prelum-svg` with
+  per-writer ids; cache trace/debug env flags at construction; gate
+  `format!("{group:?}")` in `push_group`; merge duplicate `absorb` checks;
+  make `Interpreter::tokens` capture opt-in; remove/record host clock use
+  (`chrono::Local`, `SystemTime::now`, `Instant`) per ARCH-TODO §4/§17.
+  Gate: two renders in one process byte-identical (`cmp`), existing gates.
+- [x] **PERF-03 — Remove TFM deep clone per word.**
+  Share TFM metrics (`Arc<Tfm>`/shared header + size/letterspace overlay) in
+  `prelum-font-tfm`/`prelum-expand`; stop cloning `FontMetrics` in
+  `interp/lig.rs` and `Tfm::at`.  Target: `tfm_clones` ~0, `doc.tex` heap peak
+  52 MB → ≤35–40 MB, DVI 1.2 s → ≤0.8 s (release-calibrated).  Gate: DVI byte
+  tests, `\ifx` font tests, format version bump + format tests.
+  *Status 2026-12-21:* `Tfm` now holds immutable tables in `Arc<Tables>` with
+  `size`/`width_delta` overlays; `at`/`scaled`/`letterspaced(no_lig=false)`
+  share tables, `no_lig` copies only on write; unit tests assert pointer
+  sharing and original immutability; tfm/font/math/expand fonts+letterspace+
+  ligature suites pass and wasm check passes.  Release bench:
+  generated-dvi 0.048s median / 10.7MB RSS; article-dvi 0.255s / 69MB RSS.
+  Gate evidence: expand fonts(39)/letterspace(4)/ligature(16)/interp(112),
+  format(25), tfm/font/math suites pass; release generated-dvi RSS 10.3MB;
+  serialized format shape is unchanged so no version bump was needed.
+  Follow-up: per-size `ScaledMetrics` (width/height/depth/italic/kern/params)
+  cached in `Tfm` (Arc-shared clones; `at` builds once) removes store_scaled
+  from char_info/kern/param hot reads; tfm/font/expand font suites pass,
+  clippy+wasm clean.
+- [ ] **PERF-04 — Stop `micro-gs` deep clones and prologue reparse.**
+  Shared/borrowed PostScript values (Rc/arena/interned names), cache parsed
+  prologue programs by content, avoid per-page join/reparse; keep vector/pixel
+  gates green.  Target: TikZ/multi-page `micro-gs` time/heap reduction;
+  `ps_proc_clones` ≈ 0.
+  *Status 2026-12-21:* `Value::Proc`/`Array` are `Rc<Vec<Value>>`, `Name`/
+  `Str` and dictionary keys are `Rc<str>` interned in a bounded per-
+  `Interpreter` table (4096 entries/256 KiB; parser emits `LiteralName`
+  instead of text-prefixing every `/name`); dictionary aliasing/`put`/`def`/
+  `restore` and immutable array/string semantics preserved by tests.  Parsed
+  `feed`/`pdf_tiling` programs cached per interpreter (64 entries/512 KiB);
+  prologues cached in a 4-entry/4 MiB table so the joined driver prologue
+  and the fixed page preamble both survive page replay (the old one-slot
+  cache alternated and missed); `State` shading/tiling/sampled/blend are
+  shared, dead `clip_path` clone removed, `tiling_of` no longer clones the
+  whole pattern dictionary.  `micro-gs` 42 tests + doc and `prelum-scene`
+  24 tests pass; wasm check and `check-layers.py` (0 problems) pass.
+  Gates: vector `base-patterns` 4/4 and `base-shadings` 14/14; pixel
+  `base-patterns` 4/4 and `base-shadings` 14/14.  Bench (pre-PERF-04 HEAD
+  → now): 64-page replay allocs 609,858→34,162 (-94.4%), bytes
+  49.78→8.49 MB (-82.9%), ~68→~14 ms; 768 unique specials allocs
+  31,715→7,722 (-75.7%), bytes 2.00→1.32 MB (-34.0%).  Remaining: full
+  2355-block vector+pixel sweep not run (only those two chapters); no
+  `ps_proc_clones` counter (structural: all `Value` clones are `Rc`/Copy);
+  public `Path` still owns `Shading`/`Tiling` copied at paint and `Saved`
+  path segments still clone.
+  *Status 2026-12-22 (verification):* Using the existing release CLI (active
+  agents rebuilt `target/release/prelum` during the run; the gate rebuilt
+  `target/latex.fmt` as needed) ran a 321-block, 14-chapter subset in four
+  shards covering all micro-gs-relevant chapters plus paths/points/
+  transforms/nodes/scopes/pgfkeys: `base-shadings` 14, `base-transparency`
+  12, `base-patterns` 4, `library-patterns` 8, `library-shadows` 14,
+  `tikz-transparency` 35, `tutorial` 47, `base-paths` 26, `base-nodes` 12,
+  `base-points` 23, `base-transformations` 38, `base-scopes` 19, `pgfkeys`
+  39, `tutorial-nodes` 30.  Vector gate: 321/321 pass, 0 fail, 0 skip,
+  worst 0.06 sp, 10m21s wall.  Pixel gate: 320/321 pass, 0 fail, 1 skip
+  (`library-patterns/001`: reference readers disagree by 4.80% >
+  1.5% tolerance, so the gate's own reference-disagreement rule skips it),
+  17m01s wall.  No micro-gs regression found.  Two CLI renders each of
+  `base-patterns/001` and `base-shadings/016` were byte-identical (SHA-256
+  prefix 7cfef51b1f42de7b / d8d1664a7ffc6efd, same engine hash); in-process
+  page determinism is covered by the micro-gs test.  Re-ran `cargo test
+  --release -p micro-gs` (42 pass + doc), `cargo test --release -p
+  prelum-scene` (24 pass), wasm32 check, `check-layers.py` (0 problems).
+  Remaining gaps: the full 2355-block sweep was not completed (under shared
+  load vectors measured ~5.5 s/block single-shard, implying ~1.2 h for 2355
+  with four shards and ~2 h for the pixel pass at observed rate); no
+  `ps_proc_clones` counter (all `Value` clones are structurally `Rc`/Copy);
+  public `Path` still copies owned `Shading`/`Tiling` at paint and `Saved`
+  path segments still clone.  Item remains open for the full gate.
+  *Status 2026-12-22 (residual clones):* `Interpreter.segments` and
+  `Saved.segments` are now shared `Rc<Vec<Segment>>` buffers with explicit
+  copy-on-write helpers (`clear_segments`, `push_segment`, `take_segments`);
+  `gsave`/`grestore`, `begin_transform`/`end_transform`, `@beginspecial`/
+  `@endspecial` snapshots and tiling PaintProc path save/restore share
+  storage until a path mutation copies it, while the public `Path` keeps its
+  owned `Vec<Segment>`.  Added four focused tests (nested `gsave`/restore/
+  `newpath` sharing and copy-on-write, paint consuming a shared path without
+  touching the snapshot, `setcolor` restoring the current path around a
+  tiling PaintProc, transform snapshots) — `micro-gs` 46 tests + doc pass,
+  `prelum-scene` 24 pass, wasm32 check and `check-layers.py` (0 problems)
+  pass; rebuilt CLI passes vector `base-patterns` 4/4 and pixel
+  `base-patterns` 4/4.  Focused snapshot bench (300× 200-segment path, 8
+  nested gsave/grestore): gsave-only 2,436→36 allocs, 13.51 MB→71.9 KB;
+  gsave+mutate 2,705→905 allocs, 16.80 MB→5.05 MB (time ~9.5–11.2 ms both,
+  noisy under shared load).  Existing replay fixture: multi 34,162→34,227
+  allocs (+0.19%), 8,488,596→8,491,068 bytes (+0.03%); unique
+  7,722→7,787 allocs, 1,317,608→1,320,080 bytes (one Rc per page snapshot
+  clear, no long-path gsave in that fixture).  Remaining: full 2355-block
+  sweep still unrun; no `ps_proc_clones` counter; public `Path` still owns
+  `Vec<Segment>`/`Shading`/`Tiling` and copies them at the sink/paint
+  boundary (API constraint), and form placement still clones stored paths.
+  Item stays open.
+  *Status 2026-12-22 (full 2355 sweep):* Copied the release CLI (lua+pdf) to
+  `/tmp/deveco/prelum-sweep` (SHA-256 `83236260...fba468693`) and ran a
+  private tool/root copy (`/tmp/deveco/perf04/`) so mid-run rebuilds could
+  not mix engines; private `latex.fmt` built in 43.9 s.  Sweep completed:
+  96/96 chapters and 2355/2355 blocks attempted in both vector and pixel
+  passes (0 blocks left unrun).  8 shards over all 96 chapters: vector first
+  pass 2210/2355 pass, 145 fail, 0 skip (wall 2183 s); Lua second pass over
+  all 6 classified chapters (199 blocks, 320 s) gave 55 pass / 144 fail /
+  0 skip, so none of the 144 failures cleared and final vector = 2210 pass /
+  145 fail / 0 skip.  Pixel over all 2355: 2208 pass, 1 fail, 146 skip
+  (1536 s):
+  145 `SKIP (no drawing)` from the failed vector blocks plus the known
+  `library-patterns/001` reference-disagreement skip (4.80% > 1.5%).  Vector
+  failures: 144 `NEEDS (lua)` graphdrawing blocks in `tikz-graphs` 112,
+  `gd-usage-tikz` 13, `main-body` 7, `gd-overview` 5, `gd-usage-pgf` 5,
+  `gd-algorithm-layer` 2, all `! Missing number, treated as zero` (logs
+  also show `Lua error: runtime error: operator error: could not index into
+  a nil value`; same with real refs paths), plus `library-rdf/026 FAIL
+  (corpus) ! You can't use macro parameter character #' in horizontal...`
+  (pdflatex/lualatex also fail).  Pixel failure: `library-shadings/009`
+  (Mandelbrot sampled shading) — all readers fail ink box: our ink
+  1321x4720 vs poppler 1316x4710 / mupdf 1321x4814 / gs 1320x4815; 300 dpi
+  ink top y=567 vs reference 519 (48 px ≈11.52 bp lower), left 619 vs 620,
+  right/bottom equal; not the known renderer-disagreement skip.  Exact
+  block lists/per-chapter JSON: `/tmp/deveco/perf04/vector-summary.json`,
+  `pixel-summary.json`, logs/work beside it.  `check-layers.py` 0 problems;
+  no repo crates/tools modified.  Checkbox stays `[ ]`: full gate fails on
+  the 145 vector blocks and `library-shadings/009`, beyond the known
+  `library-patterns/001` skip.
+  *Status 2026-12-22 (failure triage):* Inspected the two non-Lua failures
+  from `/tmp/deveco/perf04`; neither is a micro-gs/scene/svg bug and no
+  crate/tool edits were made.  `library-shadings/009` (Mandelbrot function
+  shading) is a pixel-gate false positive: dvisvgm's reference draws only
+  the folio (`009.ref.svg` 809 B, 14x27 px) so `svg-pixels.py` returns
+  SKIP 43; pgf-pixels then asks dvips+gs and pdflatex's PDF in
+  poppler/mupdf/torcular, all of which draw the shading, but
+  `svg-pixels.py` aborts at its ink-box precheck (`ink_slack=1`) before
+  comparing pixels: at 600 dpi ours `1239,1135..2560,5855` (1321x4720),
+  poppler 1316x4710, torcular 1321x4710, mupdf 1321x4814, gs 1320x4815
+  (near-white gradient edges; mupdf also paints 254 background).  With the
+  bbox check bypassed and the gate's 8/255 slack, differing pixels over the
+  bbox are 13,117 (0.21037%) vs poppler, 12,939 (0.20752%) vs torcular,
+  12,721 (0.20402%) vs mupdf, 77,337 (1.24035%) vs dvips+gs, and
+  poppler-vs-mupdf spread 5,655 (0.09123%); all are <= pgf-pixels' 1.5%
+  second-reader tolerance, so the expected verdict is PASS (second reader,
+  e.g. printed page agrees 1.24035%), not FAIL.  `svg-pixels.py` printing
+  no percentage on the bbox early exit makes pgf-pixels log "could not
+  judge it" and fail the `spread=None` path.  The SVG embeds pgf's 101x101
+  sample grid (`pgfsamplesx/y=101`, `dx/dy=1`, 100 bp patch) as a 101x101
+  PNG over the 113.4 pt box clipped to 56.69 pt; dark-pixel counts match
+  readers (ours 28,727; poppler 28,262; mupdf 28,405; torcular 28,365).
+  `library-rdf/026` is a corpus/tool extraction defect: the manual block
+  `\begin{codeexample}[multipage]` at
+  `refs/macros/pgf/doc/generic/pgf/pgfmanual-en-library-rdf.tex:913` is a
+  raw-SVG display listing; `multipage` sets `\code@executefalse`
+  (`pgfmanual-en-macros.tex:1621`), but `tools/pgf-corpus.py` only skips
+  `code only` (line 405), so line 115 of the extracted file puts
+  `<g about="#pgf3"...>` in horizontal mode where `#` is a macro parameter
+  char.  Engine, pdflatex and lualatex all fail identically (rc=1,
+  `! You can't use 'macro parameter character #' in horizontal mode`,
+  l.115), matching the `.corpus-fail` "none" verdict; expected
+  classification is corpus/tool issue (skip `multipage` non-setup blocks
+  or regenerate the corpus), not expand.  Verification:
+  `cargo test --release -p micro-gs -p prelum-scene -p prelum-svg` =
+  micro-gs 54+doc 1, scene 6+3+10+26=45, svg 1+3+4+1+5+18=32 all pass;
+  `cargo clippy --release -p micro-gs -p prelum-scene -p prelum-svg
+  --all-targets --no-deps -- -D warnings` clean; `cargo check --locked
+  --target wasm32-unknown-unknown -p micro-gs -p prelum-scene -p prelum-svg`
+  clean; `tools/check-layers.py` 0 problems.  No crate edits/tests added
+  because no clear rendering bug; remaining gaps: pixel-gate false positive
+  and corpus extractor remain unfixed (tools out of scope), so checkbox
+  stays `[ ]`.
+  *Status 2026-12-22 (tool fixes):* `tools/pgf-corpus.py` gained
+  `display_only(opts)` recognizing `code only`, `multipage` and
+  `execute code=false` as non-executing blocks (after the `setup code` branch,
+  so `setup code, multipage` still accumulates definitions).  Regenerated
+  bounded `library-rdf` in `/tmp/pgf-corpus-fixed`:
+  `2 documents, 22 skipped` (was 3/21 with `026.tex`); files are `015.tex`
+  and `025.tex`, no raw `<g about="#pgf3"...>` block and no `#` horizontal
+  error.  `python3 tools/pgf-vectors.py /tmp/pgf-corpus-fixed --chapter
+  library-rdf --work /tmp/pgf-vectors-fixed` rebuilt `target/latex.fmt`
+  (binary was newer) and reported `2/2 pass, 0 fail, 0 skipped, worst 0.02
+  sp`.  `tools/svg-pixels.py` gained an explicit `--reader-ink-slack`
+  (default 16 px; `READER_INK_SLACK`) for `--reference-dvi`/`--reference-pdf`:
+  reader ink boxes ignore pixels within the 8/255 pixel slack (so 254
+  backgrounds/near-white fringes are not ink), allow edge disagreement up to
+  the reader slack, keep the same slack for the moved-box check, and print a
+  visible `[reader ink-box delta Npx <= slack 16px]` note; primary SVG-vs-SVG
+  comparison still uses exact boxes and `ink_slack=1`, and out-of-slack
+  reader boxes still fail before comparison.  `tools/pgf-pixels.py` passes
+  `--reader-ink-slack 16` explicitly to its DVI/PDF/spread calls; its 1.5%
+  second-reader tolerance and svg-pixels' 0.05% tolerance are unchanged.
+  Bounded 009 verification on copied artifacts:
+  `python3 tools/pgf-pixels.py /tmp/pgf-pixels-009/corpus --chapter
+  library-shadings --work /tmp/pgf-pixels-009/work --no-cache` ->
+  `library-shadings/009 PASS (second reader) — ... pdflatex's own PDF agrees
+  (0.21042%)`, `1/1 pass, 0 fail, 0 skipped`; direct svg-pixels readings:
+  poppler 13117/6233799 (0.21042%, delta 8), mupdf 12721 (0.20406%, delta 8),
+  torcular 12939 (0.20756%, delta 12), poppler-vs-mupdf spread 5681
+  (0.09131%, delta 5); dvips+gs remains rejected at ink-box delta 97px >16
+  (strictness; not used).  Tests: new `tools/tests/test_pgf_corpus.py` (3),
+  `tools/tests/test_pgf_pixels.py` (3), extended `test_svg_pixels.py` (11);
+  targeted 17 tests OK, full tools discovery 250 tests OK, `py_compile`
+  clean, `check-layers.py` 0 problems.  Remaining: full 2355-block sweep was
+  not rerun with fixed tools (only bounded library-rdf and 009 artifacts);
+  the 144 Lua graphdrawing vector failures and `library-patterns/001`
+  reference-disagreement skip remain; other svg-pixels readers (t3/package
+  matrix/gate03) inherit the reader ink slack default and need a full sweep;
+  checkbox stays `[ ]`.
+  *Status 2026-12-22 (Lua graphdrawing triage):* Reproduced the 144
+  `NEEDS (lua)` blocks from `/tmp/deveco/perf04b` with the release CLI
+  built `--features lua` (`gd-overview/001`, `tikz-graphs/001`,
+  `gd-usage-pgf/001`, using `pgf-compare` input/font dirs, `--format
+  target/latex.fmt`, `--lua`).  Root cause of the reported `Missing number,
+  treated as zero` is tool/CLI personality: `pgf-vectors.py` passes only
+  `--lua`, the CLI keeps `Personality::PdfTeX` (so `\outputmode`, a
+  `[luatex]` `IntPar`, is undefined), and `target/latex.fmt` is a pdftex
+  format; xcolor/graphics `\ifnum\outputmode>0` errors before graph drawing
+  Lua runs.  With `\def\outputmode{0}` in the block (same DVI mode), a
+  144-block DVI sweep with `--lua` ran cleanly for 143/144 (0 Lua errors,
+  rc=0); `main-body/004` ran the graph but logs `Missing character ...
+  nullfont` for `@REVERSESOLIDUS@prelumeofsentinelinternal...` (expand
+  sentinel/boxing, not Lua).  Fixed three `prelum-lua` bugs exposed after
+  the personality error: `package.config` was missing from `package`
+  (`pgf_lookup_and_require` indexed nil), `math.atan2` was missing from
+  `math` (`Path:pad`/`LayoutPipeline` called nil), and `ipairs`/`pairs`
+  returned only two values (generic-for in `LayoutPipeline.decompose`
+  passed a stale string register to `inext` as its integer control: `type
+  error, expected i64, found string`; wrap both to return Lua's three
+  values).  Verification: `cargo test --release -p prelum-lua --features
+  lua` 3 unit + 46 lua + 16 luatex pass; default tests 2 pass; clippy clean
+  with and without `lua`; `cargo check --locked --target
+  wasm32-unknown-unknown -p prelum-lua` clean; `python3
+  tools/check-layers.py` 0 problems.  Remaining outside `prelum-lua`:
+  `pgf-vectors.py` should pass `--personality luatex` and build
+  `latex-luatex.fmt` (or CLI `--lua` imply luatex); that format build still
+  fails in `prelum-expand` on undefined `\attributedef`/`\attributezero`
+  (minimal repro `\attributedef\attributezero=0`), and the CLI installs no
+  Lua `Host` (`Lua::with_roots`), so `tex.hashtokens()` (`ltluatex.lua:135`)
+  and `pdf.getcreationdate()` (`expl3-code.tex`) raise `prelum-lua: ...
+  requires a host hook (none installed)`.
+  *Status 2026-12-22 (proc-clone metric + shared forms):* Added additive
+  `micro_gs::Stats { proc_clones, proc_shares }` with
+  `Interpreter::stats()`/`proc_clone_count()`/`proc_share_count()`
+  (`proc_clones` counts deep `Value::Proc` body copies, target 0;
+  `proc_shares` counts `Rc` body shares in `run`, `lookup`/`def`/`get`,
+  `dup`/`index`/`copy`/`forall` and tiling `PaintProc` lookup; cumulative
+  across `new_page`).  Measured on focused tests: 1,024-token procedure
+  defined and called 10x = 11 shares / 0 clones; 4-page replay =
+  7,9,9,9 shares/page (first page has no `def` previous-value shares),
+  0 clones; tiling PaintProc + `gsave`/`grestore` path save = 1 definition
+  share + 1 PaintProc share, 0 clones, 0 new shares from the path save or
+  fill.  Form storage (`defining`/`defined`) now keeps `Rc<Vec<Path>>`;
+  `/SP` clones only the `Rc`, and additive default `Sink::path_ref`/
+  `Sink::mask_ref` hooks let `prelum-scene::PathSink` convert borrowed paths
+  directly (defaults still clone into `path`/`mask` for existing sinks).
+  Scene `pdf:uxobj` placement extends the destination ops directly instead
+  of cloning `Vec<Op>` first.  New tests (6 micro-gs: long-proc sharing,
+  deep-copy counter, replay bounds, tiling+path save, borrowed group/mask
+  form placement with shared pointers and untouched stored segments; 2 scene:
+  replayed PS/PDF forms emit independent op segment buffers) ->
+  `micro-gs` 68 unit + 1 doctest; `prelum-scene` 13 images + 3 layout + 10
+  patch + 28 scene; all pass.  Clippy `--all-targets --no-deps -D warnings`
+  clean; wasm32 check clean; `check-layers.py` 0 problems; focused vector
+  gate with existing release CLI (`c5adf795...`, not rebuilt) `base-patterns`
+  4/4 and `base-shadings` 14/14, worst 0.02/0.03 sp.  Remaining: public
+  `Path` still owns `Vec<Segment>`/`Shading`/`Tiling`, so `paint` still
+  clones shallow `Shading`/`Tiling` from `Rc` state and `clip` copies the
+  current path into a public `Path`; `prelum-scene` still converts borrowed
+  paths once into owned `Op` fields (`Vec<Segment>`/`Shading`/`Tiling`)
+  because both crates' public fields are owned; full 2355-block sweep and
+  Lua graphdrawing/pixel gates not rerun here.
+- [ ] **PERF-05 — Release profile and binary/wasm size.**
+  Measure `[profile.release]` LTO/codegen-units/strip options; add CI wasm32
+  check for engine crates and wasm size budget; track dependency count.  Gate:
+  `cargo check --locked --target wasm32-unknown-unknown ...`, release binary
+  size non-increasing.
+  *Status 2026-12-21:* CI step added for all engine crates (excluding CLI);
+  check passes locally for input/expand/box/par/hyphen/math/font*/shape/type1/
+  scene/svg/woff2/dvi/format/lua/micro-gs.
+  *Status 2026-12-21 (size measurements):* isolated snapshot release CLI
+  (`cargo build --release --locked -p prelum-cli --features lua`) =
+  8,082,344 B, 55.3 s cold (235 s user); dependency graph
+  (`cargo metadata --format-version 1 --locked --all-features`) = 169
+  packages: 24 workspace + 145 external (CLI `--features lua` tree 73
+  package identities / 72 names). Tuned variants on the same snapshot:
+  `STRIP=symbols` 6,409,544 B (-20.7%, 67.7 s); `CODEGEN_UNITS=1`
+  6,799,064 B (-15.9%, 46.6 s); `LTO=thin` 8,107,096 B (+0.3%, 51.6 s);
+  `CODEGEN_UNITS=1 + STRIP=symbols` 5,916,728 B (-26.8%, 55.1 s cold /
+  193 s user, no cold-build regression); all three 6,001,584 B (-25.7%,
+  63.8 s). Thin LTO alone/combined adds size and build work; strip+cgu1 wins.
+  Added `tools/sizes.py` (+9 tests, `--json`) for CLI/wasm-rlib/dependency
+  reports and a non-failing CI release-CLI size report. Kept root
+  `[profile.release]` unchanged for now (`strip` would remove symbols needed
+  by `tools/profile.sh` release profiling/backtraces); reproducible tuned
+  command: `CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
+  CARGO_PROFILE_RELEASE_STRIP=symbols cargo build --release --locked
+  -p prelum-cli --features lua`. Remaining: wasm rlib/wasm size baseline +
+  budget (current wasm check emits `.rmeta` only), CI dependency-count
+  baseline, and pinned release-CLI size baseline (shared target binary varies
+  with active edits).
+  *Status 2026-12-21 (wasm/dep baseline):* release wasm32 rlibs built for
+  input/hyphen/font-tfm/box/par/math plus transitive prelum-font
+  (`cargo build --release --locked --target wasm32-unknown-unknown
+  -p prelum-input -p prelum-hyphen -p prelum-font-tfm -p prelum-box
+  -p prelum-par -p prelum-math`; up to date, 0.04 s).  `tools/sizes.py`
+  reports per-crate rlibs deduplicated by inode: 13 files -> 7 unique =
+  2,983,662 B (box 378,236; font 55,936; font-tfm 274,390; hyphen 66,954;
+  input 711,024; math 1,194,248; par 302,874; the six named leaf crates sum
+  to 2,927,726 B).  Dependency counts from `cargo metadata --format-version 1
+  --locked --all-features`: 169 total (24 workspace, 145 external).  Added
+  committed `tools/sizes-baseline.json` (schema 1: per-crate rlibs, total,
+  dependency counts), `--check` / `--baseline FILE` / `--tolerance FRACTION`
+  (default 5%, nonzero exit on growth, visible SKIP for missing artifacts),
+  and CI report step `--check` (deterministic dependency baseline checked;
+  missing wasm rlibs visible skips; release CLI size not in baseline).
+  Commands: `python3 tools/sizes.py --check` = baseline check ok (11 checks,
+  0 skipped); 24 sizes tests pass.  Remaining gaps: pinned release-CLI binary
+  baseline/size budget (shared target binary is feature/active-edit
+  dependent, keep out of baseline) and CI wasm enforcement once a pinned
+  release wasm build/baseline policy is agreed.
+- [ ] **PERF-06 — Expander/lexer allocation reduction.**
+  Dedicated single-token pushback, shared macro bodies/scratch argument
+  buffers, lexer level reuse, single-arena interner names.  Gate: counters
+  (`back_inputs`, allocations/token), trip/plain/article/fuzz parity.
+  *Status 2026-12-21:* interner now shares one `Rc<[u8]>` per name between
+  the dense name table and `multi` hash map (no duplicate multi-name bytes),
+  with an `Rc::ptr_eq` unit test; full prelum-input suite + wasm check pass.
+  Remaining: pushback/lexer/scratch work in expander (owned by active W3
+  edits).
+- [x] **PERF-07 — Paragraph breaker ownership and scratch reuse.**
+  Owned-input `break_paragraph_owned`, lazy hyphenation clone, move nodes
+  into lines instead of cloning, reuse scratch buffers; keep A11/A13/A14
+  semantics.  Gate: `tools/paragraph-fuzz.py 5 100`, plain/article gates.
+  *Status 2026-12-21:* implemented owned entry points, lazy hyphenation,
+  O(n) dead compaction and moved nodes (`prelum-par`); 46 par + 23 expand par
+  tests pass; paragraph-fuzz 2/100 matches baseline; synthetic allocations
+  -86.7% first-pass / -32.6% hyphenation-pass.  Follow-up: `prelum-hyphen`
+  gained `hyphenate_into` and `prelum-par`'s `HyphenScratch` now reuses its
+  `hyf` buffer per word (35 par + 15 hyphen tests pass).
+- [ ] **PERF-08 — Eqtb/Node/Op/Save data-layout compaction.**
+  Box large enum payloads (`Node::HList/VList/Word`, `Op::Path` shading/tiling,
+  `Save::Box`, group/math choice), level-track all saved slot types (avoid
+  `supersede` scans), lazily/chunked allocate 32,768 register tables, reuse
+  group undo/event buffers, Rc/CoW box register saves.  Gate: `size_of` tests,
+  RSS/allocation counters, full parity suite; bump format version if layout
+  changes.
+  *Status 2026-12-21:* scoped scene slice: boxed `Op::Path` shading/tiling,
+  `MaskShape::shading`, `Op::Rect::turn`, `Op::Text::matrix`,
+  `Shading::Radial::affine` + additive `Op::shading/tiling/text_matrix` and
+  `MaskShape::shading` accessors (`crates/prelum-scene/src/{lib,codec}.rs`,
+  `crates/prelum-svg/src/lib.rs`, `crates/prelum-pdf/src/lib.rs`). Measured
+  `size_of` before -> after: `Op` 344 -> 152, `Shading` 104 -> 56,
+  `MaskShape` 160 -> 64, `Op::Text` payload 144 -> 96, `Op::Rect` payload
+  96 -> 48; `Tiling` remains 104 (inline matrix). Codec/patch bytes unchanged
+  (no schema bump): golden pinned digests for op encode/fingerprint,
+  scene/page digest, patch encode/apply, SVG 3719/3818 B and PDF 2377 B in
+  `prelum-scene/tests/layout.rs`, `prelum-svg/tests/golden.rs`,
+  `prelum-pdf/tests/golden.rs`. Tests: `cargo test --release -p prelum-scene
+  -p prelum-svg -p prelum-pdf` (122 pass), CLI `--features pdf` (13 pass),
+  wasm32 check for scene/svg/pdf pass, `tools/check-layers.py` 0 problems;
+  `cargo clippy ... -D warnings` only fails on pre-existing
+  `prelum-scene/src/lib.rs:1840` (needless lifetimes/type complexity) and
+  `prelum-svg/tests/cache.rs:237` (type complexity). Remaining PERF-08:
+  non-scene Eqtb/Node/Save boxing, level-tracked saved slots, lazy/chunked
+  register tables, group undo/event buffers, Rc/CoW register saves
+  (active-agent crates); optional further Op/Tiling matrix compaction.
+- [x] **PERF-09 — Per-run font/shaping/outline caches.**
+  Parse TFM/OTF once and reuse, cache `glyph_info`/cmap/advance, cache
+  `rustybuzz::Face`/shaped words, cache Type1 outlines and index `Library`;
+  no process-global caches.  Gate: counters (`glyph_info`/`outline_parses`),
+  xetex/TU docs time/RSS, shaping/pixel gates.
+  *Status 2026-12-21:* per-instance bounded caches in `prelum-font-otf`
+  (cmap/bounds/outline/glyph_info), per-font shaping plan/word cache and
+  reusable buffer in `prelum-shape`, Type1 outline/path cache and sorted
+  `Library` binary lookup; font/shape/type1 tests and wasm check pass.
+  `tools/check-layers.py` updated for `prelum-pdf` and the CLI `pdf` feature.
+- [x] **PERF-10 — Streaming SVG/WOFF2 and subset cache.**
+  Avoid `all_ops` in Text mode, per-page font/glyph inventory, map-based
+  dedup, streaming number/base64 writer, WOFF2 subset reuse across pages,
+  evaluate Brotli quality vs size.  Target `doc.tex -T svg` 6.7 s → ≤2.5 s.
+  Gate: SVG structural/pixel gates + WOFF2 decode validity.
+  *Status 2026-12-21:* per-document `WriterState` WOFF2 face cache, per-page
+  font/glyph inventory, BTreeSet dedup, streamed op formatting, base64 direct
+  append, removed redundant outline calls; Brotli quality 11 kept for byte
+  stability. New cache/determinism tests; svg/woff2 tests and dvisvgm-paths
+  feature pass. Release bench `generated-svg` 0.77s (includes outlines).
+- [x] **PERF-11 — Lua hot path.**
+  Lazy root resolution (`require`/`kpse`/`io.open`), no full TeX Live tree
+  indexing per run, lazy token-register snapshot, remove double clones,
+  bounded compiled-chunk cache, report `State::total_memory`.  Gate:
+  `lua-replay.py`, Lua tests, `--lua` sweep time/heap.
+  *Status 2026-12-21:* `prelum-lua/roots.rs` lazy sandboxed root resolution
+  (path + lazy `.lua` tail alias dirs, 512-name bounded cache, rejects unsafe
+  names); `native.rs` exposes `total_memory`/`cached_chunks`, bounded LRU
+  chunk cache (64 entries/1MiB, skips `_ENV`-mutating/explicit-env chunks),
+  `prime_owned`; 3 unit + 43 integration tests pass with `--features lua`;
+  wasm check (no features) passes; `tools/lua-replay.py` identical.  LuaTeX
+  gd sweep blocked by stale format/current engine errors outside this task;
+  wasm+features=lua blocked by pre-existing getrandom `js` feature.
+- [ ] **PERF-12 — Optional rayon paragraph layout (only after PERF-07).**
+  Extract pure paragraph job/result snapshot; feature off by default, never
+  wasm; sequence warnings in source order; byte-identical feature on/off.
+  Gate: corpus DVI/SVG byte compare + measured speedup; skip if no measured
+  benefit.
+  *Status 2026-12-22:* `prelum-par` adds owned `ParJob`/`ParResult`/
+  `ParHyphenator` snapshots, `layout_paragraph`, `layout_paragraphs`, and
+  `layout_paragraphs_parallel` (same sequential fallback/API without rayon).
+  Optional non-default `rayon` feature is native-only (wasm32 target dep
+  excluded + `compile_error!` if forced); default wasm check passes.
+  Existing entry points unchanged; `ParJob::with_start_line` carries
+  `\prevgraf + 1` for continued paragraphs; results and LR stacks preserve
+  input order/index-for-index (the breaker emits no warnings/diagnostics, so
+  none to reorder). Tests: 60 pass default and `--features rayon` (15 hyphen +
+  38 par + 8 parallel), 42 with `--no-default-features`; shared fixture
+  digest proves feature-off/on parity. Synthetic release bench (temp example,
+  1024 paragraphs x 140 words, 20 cores): sequential median 0.1702s vs
+  parallel 0.0292s, 5.83x (128 paragraphs 3.77x). Clippy clean with/without
+  rayon/no-default; `check-layers.py` 0 problems. Checkbox left open: engine
+  `prelum-expand`/CLI wiring and corpus DVI/SVG byte compare are outside
+  `prelum-par` ownership, so the full corpus gate is not yet exercised.
+
+## Goal 2 — Incremental architecture (`INC-*`)
+
+- [x] **INC-01 — Edit-replay and warm/cold gate harness (J13).**
+  Scripted edit histories over corpus (`trip`, plain, LaTeX corpus, selected
+  pgf blocks), compare warm output bytes/SVG/DVI to cold, report hit/work
+  counts and timings.  Gate fails on any byte diff; baseline recorded.
+  *Status 2026-12-21:* `tools/edit-replay.py` added (edit specs/JSON, cold vs
+  warm args, output/log sha256 equality, JSON report, `--check-final`);
+  20 unit tests + 77 tools tests pass; default release run PASS (4 states,
+  dvi/svg verified). Hit/work counters wait on incremental CLI.
+- [x] **INC-02 — Source units, edit splice and paragraph slicing.**
+  `UnitId`/opaque positions, content hashes, comment-only edit digest equal,
+  paragraph splitter and content-defined cuts/chunks for long/INI texts; no
+  stored line numbers in cached records.  Gate: unit tests + cold outputs
+  unchanged.
+  *Status 2026-12-21:* added `prelum-input/{digest,units,paragraph}.rs` with
+  UnitId/Pos/Span/SourceUnits/Splice/undo/digests, lexical paragraph slicing,
+  content-defined chunks; 81 tests pass; wasm check passes. Limitations:
+  lexical (not catcode-aware) comment stripping/slicing documented in APIs.
+- [ ] **INC-03 — Pure layout memoisation (Tier 1).**
+  Digest-keyed entry points for hyphenation, font metrics/shaping, paragraph
+  breaking (`prelum-par`), math layout, scene lowering, SVG/DVI writers and
+  font subsets; comemo-style bounded host/per-run cache (wasm-clean; no
+  globals/engine reads).  Gate: warm==cold corpus, cache-disabled==cold,
+  hit-rate/edit-latency report.
+  *Status 2026-12-21:* bounded deterministic `prelum_input::Memo`/`MemoStats`
+  added (digest-keyed LRU with O(log n) tick-ordered eviction, logical clock,
+  zero-capacity disable, preallocation, hit/miss/eviction counters and
+  `hit_rate()`; 10 tests + wasm check pass).  Follow-up added
+  `Memo::get_or_compute`, which always computes on a disabled (zero-capacity)
+  cache so warm/cold parity cannot silently skip computation and now counts
+  positive-capacity misses too (10 memo tests).  Remaining: wire digest-keyed
+  kernels in par/math/scene/writers and emit warm/cold report.
+- [ ] **INC-04 — Vertical profile + pure page break + page records.**
+  Extract `VProf` reduction and pure page-builder loop from `prelum-expand`,
+  separate effectful output finishing; keep page list for DVI parity.  Gate:
+  DVI/SVG parity, `\pdfsavepos` unchanged, unit equivalence with current
+  page builder.
+- [x] **INC-05 — Scene stable identity, diff/patch and per-page writer cache.**
+  Stable op ids (`page + index + span` tiebreak), serializable
+  `Scene::diff -> Patch` (insert/remove/update/replace page), empty patch ⇒
+  identical bytes, per-page scene/SVG/DVI/font-subset memo.  Gate: diff+apply
+  reconstructs new scene; double-render byte identity; warm==cold.
+  *Status 2026-12-21:* `prelum-scene` gained `codec.rs` (versioned deterministic
+  patch/scene/op codec), `patch.rs` (`OpId`/`Patch`/diff/apply/digests), and
+  9 new patch tests; 24 existing scene tests + wasm check pass.  Follow-up:
+  `PageMemo<V>` wraps `prelum_input::Memo<Rc<V>>` keyed by
+  `Scene::page_digest`, reuses unchanged pages through `Rc`, recomputes on
+  edit/zero capacity and reports stats (10 patch tests, scene 3+10+24 pass);
+  writers still need to accept it at their call sites (INC-03/INC-08).
+- [x] **INC-06 — Document-state rounds fixed point.**
+  Model written files (`.aux`, `.toc`, `.bbl`, `.idx`) as report transforms;
+  `document_state(aux_digest)` memo; stop when digest unchanged, bounded
+  passes with explicit unsettled diagnostic.  Gate: pass counts ≤ baseline,
+  warm adds no extra pass, transcript gates unchanged.
+  *Status 2026-12-21:* added pure `prelum_input::DocumentState` (ordered
+  written-file map + canonical SHA-256 digest) and `run_to_fixed_point` with
+  `RoundStop::{Stable,Unsettled}` bounded passes; 4 tests + wasm check pass.
+  *Status 2026-12-22:* added `DocumentMemo` (input digest -> completed
+  `DocumentState`, LRU via `Memo`, zero-capacity computes cold, hit/miss
+  stats) and `run_to_fixed_point_memo` (same round count as cold, replayed
+  steps avoided on warm hits); tests; 7 document tests pass.
+  *Status 2026-12-22 (CLI wiring):* opt-in `--fixed-point N` /
+  `--fixed-point=N` (N > 0; `0` is usage exit 2; absent means the unchanged
+  single-pass path).  Each pass builds a fresh interpreter (plain, `-ini`,
+  or reloaded `--format`), runs the buffered source (stdin `-` read once,
+  jobname `texput`; missing source exits 3 before any pass), and collects
+  report files in the output directory (`.aux`, `.toc`, `.bbl`, `.idx`,
+  `.lof`, `.lot`, `.out`, `.nav`, `.snm`, `.bcf`, `.glo`, `.gls`; UTF-8
+  names sorted, raw bytes) into `DocumentState` before the first pass and
+  after each EndOfInput pass; `DocumentMemo` is keyed by the input digest
+  via `run_to_fixed_point_memo` with capacity N.  Seeding from the on-disk
+  reports makes a settled warm run stop in 1 pass; a memo hit materializes
+  the final logical state on disk.  `\dump`/fatal/unsupported stops after
+  its pass.  Stderr reports `prelum: fixed point reached after K pass[es]`
+  or, when the budget is exhausted, `prelum: fixed point not reached after
+  K pass[es] (budget N)` and exits 1 (TYPESET); output and log are the
+  final pass's and byte-match a settled single pass.  Added
+  `crates/prelum-cli/tests/fixed_point.rs` (11 integration tests) covering
+  incrementing `.aux` stability (4 cold passes, 1 warm pass), unsettled
+  budget 3 diagnostic, memo-cycle state materialization, `.toc`/`.bbl`/
+  `.idx` collection via `--fixed-point=N`, default single-pass unchanged,
+  no-aux 1-pass, missing source/invalid budget, stdin reuse, output dir ==
+  input dir source preservation, `-ini` dump parity, and `--format` reload
+  per pass; existing `cli`/`plain`/`fontmap`/`parity`/`pdf` suites pass.  Remaining gaps: memo is per-invocation (cross-process reuse relies
+  on on-disk reports; persistent cache waits on INC-08); only the known
+  report extensions, not arbitrary `\openout` names, enter the state; no
+  interactive terminal input (stdin is buffered once); dedicated full-corpus
+  pass-count/transcript baseline tool gate not added (Rust synthetic
+  pass-count gate covers the CLI).
+- [ ] **INC-07 — Tier 2 region transaction cache (with differential gate).**
+  Closed-region rules; exhaustive Eqtb read/write observer; state delta +
+  checkpoint; validation and equal-value cutoff; `--verify-regions` runs cold
+  and warm side by side.  Gate: `--verify-regions` over corpus + edit sweeps,
+  corrupt-cache fallback test, recording-overhead bound.  Requires INC-03/04
+  done first.
+- [x] **INC-08 — Content-addressed persistent store (host-provided).**
+  Store pure layout results/font metrics/format snapshots with keys including
+  engine/schema/personality/options/date/machine reads; atomic write,
+  corruption falls back cold; wasm host store test.  Gate: unchanged
+  cross-process build reuses assets and writes identical bytes; key-change
+  invalidation tests.
+  *Status 2026-12-21:* added pure `prelum_input::{ContentStore, MemoryStore}`
+  (content digest keys, verified load treating corrupt bytes as a miss,
+  deterministic bounded eviction; 3 tests + wasm check pass) and
+  `KeyBuilder` (domain-separated length-delimited schema/personality/options/
+  digest key derivation; 3 tests).  Remaining: wire engine/schema/personality/
+  options key derivation in callers, native/wasm host persistent adapter, and
+  cross-process reuse/invalidation gates.
+  *Status 2026-12-22:* added native `FileStore` in `prelum-cli`
+  (`crates/prelum-cli/src/store.rs`) over a directory implementing
+  `prelum_input::ContentStore`: 64-hex digest filenames, atomic
+  temp+sync+rename writes, digest-verified reads treating
+  missing/corrupt/unreadable entries as misses, deterministic count-bound
+  eviction/`prune` by digest name, zero-bound no-write and invalid-directory
+  errors; 7 tests cover round-trip, corruption fallback, replacement, eviction,
+  reopen, zero/invalid dirs.  Remaining: wire the adapter to CLI key
+  derivation/artifact writes, wasm host store test, and cross-process
+  reuse/invalidation gates.
+  *Status 2026-12-22 (keyed facade):* extended
+  `crates/prelum-cli/src/store.rs` with `KeyedStore` wrapping `FileStore`:
+  `open(dir, max_entries)`, `open_unbounded`, `new(FileStore)`,
+  `put(key, bytes) -> Digest`, `get(key)`/`get_verified(key)`, `len`,
+  `is_empty`, `prune(max_entries)`, `dir`, `max_entries`, `file_store`;
+  `keyed-<key-hex>` files hold a deterministic 64-byte
+  `[key-digest][payload-digest]` header plus payload, atomic
+  temp+sync+rename writes, verified key/payload-digest reads, and deterministic
+  key-name pruning. 6 new tests (13 total in the bin) cover
+  schema/personality/options/date/machine invalidation, corruption/truncation/
+  swapped-key fallback, deterministic replacement, cross-instance reuse,
+  bounded prune with unrelated/temp files ignored, and zero/invalid dirs.
+  Checks: CLI tests 13 pass; `cargo check --release -p prelum-cli` and
+  `tools/check-layers.py` clean; prelum-input key/store tests 4+4 pass.  Clippy
+  `-D warnings` is blocked only by preexisting `prelum-cli` bin
+  `clippy::large_enum_variant` at `src/main.rs:1242` (`Program`); with that
+  lint allowed, both packages are clean.  Remaining: wire
+  `KeyedStore`/`KeyBuilder` into CLI/engine artifact read/write paths and add
+  the wasm host store plus cross-process unchanged-build gate.
+  *Status 2026-12-22 (cross-process gate):* added env-guarded re-exec helper
+  `store::tests::keyed_store_child_process` and
+  `keyed_and_content_entries_reuse_and_invalidate_across_processes`: a child
+  process writes a `KeyedStore` base artifact and `FileStore` content entry;
+  the parent reopens and verifies digests, deterministic filenames/records and
+  unchanged bytes (no rewrite), checks all five changed
+  schema/personality/options/date/machine keys miss then write separate
+  records, and a second child verifies all entries; child exit/stdout and
+  temp-dir cleanup are enforced. Results: CLI bin 14 pass + 1 ignored helper;
+  prelum-input key/store 4+4 pass; `cargo check --release -p prelum-cli`,
+  strict clippy `-D warnings --no-deps --all-targets`, and
+  `tools/check-layers.py` (0) all clean. Remaining: wasm host store
+  adapter/test and wiring `KeyedStore`/`KeyBuilder` into CLI/engine artifact
+  read/write paths.
+  *Status 2026-12-22 (host store + CLI artifact wiring):* added wasm-safe
+  host-trait store to `prelum-input/src/store.rs`: `HostStorage` (`load`/
+  `store`/`remove`/`keys`), `HostStore<H>` adapter (hex digest keys, verified
+  reads, corruption miss/repair, deterministic digest-key count pruning
+  ignoring unrelated host keys, zero-bound no-write, no rewrite of unchanged
+  entries; no `std::fs`) and `MemoryHost` in-memory backend; 3 new store tests
+  (7 total) run the adapter natively. CLI `store.rs` gained `KeyContext`
+  (schema/engine/personality/options/date/machine via `KeyBuilder`),
+  `REPORT_ARTIFACT_DOMAIN`, deterministic `DocumentState` artifact encode/
+  decode with malformed-byte rejection, and `load_document_state`/
+  `save_document_state` (skips writes when verified bytes match). CLI gained
+  opt-in `--store-dir DIR`/`--store-dir=DIR` for fixed-point runs: keys use
+  `ARTIFACT_SCHEMA=1`, format `VERSION`, `prelum_format::engine_hash()`,
+  personality, semantic options digest, `SOURCE_DATE_EPOCH` (default 0),
+  `PRELUM_MACHINE` (default OS-arch), and source/format/maps/replay/initial
+  report digests; a hit materializes the cached report state as a first-pass
+  guess (engine still runs/validates one pass), misses/corruption fall back
+  cold, and only stable EndOfInput states are saved. New
+  `crates/prelum-cli/tests/store_cache.rs` (3 tests): unchanged second process
+  in a fresh output directory hits in 1 pass vs 4 cold, leaves the store
+  snapshot (including inode) unchanged, and writes byte-identical
+  SVG/log/aux; changed personality/options/date/machine miss (4 passes), write
+  separate entries and then warm-hit in 1 pass without rewriting; corrupt
+  artifact falls back cold and repairs the entry. 3 new bin unit tests cover
+  all five key fields, artifact codec round-trip/malformed bytes, and
+  separate-entry/no-rewrite saving. Verification: `cargo test --release -p
+  prelum-input` all pass (incl. store 7); `cargo test --release -p prelum-cli
+  --no-fail-fast`: bin 17 pass + 1 ignored, cli 14, fixed_point 11, fontmap 4,
+  parity 1, pdf 1, plain 4, store_cache 3 pass; `article` 1 pass/1 fail
+  (`a_latex_document_sets_the_same_page_as_pdflatex` math command 84 DVI dump
+  diff from concurrent prelum-expand/par edits, not store code);
+  `cargo check --release --target wasm32-unknown-unknown -p prelum-input -p
+  prelum-cli` clean; strict clippy both crates clean; `check-layers.py` 0
+  problems. Remaining gaps: engine Tier-1 pure-layout/font-metric/format
+  snapshot persistence is not wired yet (kernels still per-run/filesystem,
+  tracked with INC-03); CLI persists fixed-point report artifacts only, not
+  rendered outputs or format snapshots; no concrete JS/WASI host backend is
+  shipped (only the `HostStorage` trait, `MemoryHost` native test and wasm32
+  compile check); font/input file contents beyond format/maps/replay are not
+  hashed into keys (sound because cached reports are only a validating guess,
+  but hit rate/invalidation is coarse).
+
+## Goal 3 — TeX/LaTeX ecosystem alignment (`LATEX-*`, `PDF-*`, `XETEX-*`, `LUA-*`, `GATE-*`)
+
+- [x] **LATEX-01 — `\tracingoutput` / `\showoutput` shipout box dump.**
+  Emit `Completed box being shipped out [n]` and box dump on shipout when
+  `\tracingoutput > 0`, matching TeX formatting.  Releases box-dump-dependent
+  expectations in **255** baseline cases (base 166, tools 48, amsmath 17,
+  lthooks2 14, lthooks 6, graphics 4).  Gate: `github-0049`, `tlb1571`,
+  `amsldoc-1`, `cargo test -p prelum-expand`.
+  *Status 2026-12-21:* implemented in `interp.rs` (`ship()`/`trace_shipout`)
+  with 6 new tests; full prelum-expand suite passes; sample github-0049 and
+  tlb1571 headers emitted (next diffs are kern spacing/glue-set engine).
+- [ ] **LATEX-02 — `\showstream` + newer LaTeX3/web2c primitives.**
+  Implement `showstream.ch` stream redirection (`\iow_show:n`, `\ShowHook`),
+  add missing probes (`\partokencontext`, `\partokenname`,
+  `\tracingstacklevels`, `\suppress*error`, `\ifcondition`), and teach
+  `tools/check-primitives.py` to scan web2c `.ch`.  Releases **22** first-diff
+  `\tex_showstream:D` cases + **29** lvt hook tests.  Gate: `github-0424`,
+  `lthooks` subset, primitive checker.
+  *Status 2026-12-21:* showstream/partokenname+context/tracingstacklevels/
+  suppress* switches/ifcondition implemented in prelum-expand; format VERSION
+  15 persists new integer params; 21 `latex02` tests + full expand/format
+  suites pass; primitive checker scans `.ch` sources and `primitives.baseline`
+  shrank by 6 (258 gaps; exits 0).  `github-0424`/hook transcripts now fail
+  only on `<recently read> }` error context, tracked in LATEX-04.  Remaining:
+  partokenname persistence in formats and full hook-test parity.
+- [x] **LATEX-03 — Multi-class e-TeX marks.**
+  Per-class mark storage/query (`\marks<n>`, `\topmarks`/`\firstmarks`/
+  `\botmarks`/`\splitfirstmarks`/`\splitbotmarks`), page-builder and `\vsplit`
+  behaviour, format round-trip.  Releases **13** `config-ltmarks` cases.
+  Gate: `python3 tools/latex-testfiles.py --no-build-format --bundle base
+  --config config-ltmarks --jobs 4`, `cargo test -p prelum-expand --test mark`.
+  *Status 2026-12-21:* per-class mark state/page/fire-up/vsplit/query in
+  `prelum-expand`, Mark class widened to u16, format version 14 persists
+  non-zero classes/split marks; 11 mark tests + format 25 tests pass; 9/10
+  xmarks transcripts match after ignoring unrelated shipout progress markers;
+  showbox now prints `\marks<n>{...}` for non-zero classes.
+- [ ] **LATEX-04 — Hook/ltcmd/lttemplates diagnostics and behaviour.**
+  After LATEX-02/H2: `Code labels for sorting`, hook ordering, shipout targets,
+  `filehook-001` timeout, inserted-token/error context, `\show` spacing/values.
+  Gate: fresh `config-lthooks`, `config-lthooks2`, `config-ltcmd`,
+  `config-lttemplates` subsets and ledger shrink.
+  *Status 2026-12-22:* `show_context` uses a shadow context stack kept in step
+  with the lexer (`<argument>` / macro-body split, `<to be read again>`
+  backed-up tokens, `<inserted text>`, `<everypar>`/`<everymath>`/
+  `<everydisplay>`/`<everycr>`/`<everyjob>`/`<output>`/`<template>`/`<mark>`,
+  saved contexts survive file close); diagnostics carry `ParagraphEnded
+  {name,runaway}`/`DelimiterNotFound {name}`/`CantUseTokenInMode` payloads and
+  TeX help; macro calls abort on runaway `\par`; active-character `\meaning`
+  and hmode `\halign` paragraph break fixed; expandable `\input` (TeX Live
+  names, braced/quoted, trailing-blank `input_ln` trim, `\endinput`) and
+  shipout page brackets / `! OK.` context / `max_print_line=9999` transcript
+  widths. Added `tests/latex04.rs` (9 tests). Transcripts vs prior checkpoint:
+  `config-ltcmd` 20/16 -> 26 passed/10 known (36 cases, ledger -25);
+  `config-lthooks` 62/37 -> 63/36 (99 cases, ledger -47);
+  `config-lthooks2` 12/16 (26 cases, ledger -10);
+  `config-lttemplates` 8/1 (9 cases, ledger -8); `build:github-0424:pdftex`,
+  `lthooks-029-deprecated-before`, `ltcmdhooks-008` pass (build ledger -1).
+  Gates: `cargo test --release -p prelum-expand` (69 test targets green,
+  including latex04 9), `cargo test --release -p prelum-format` (25), wasm32
+  check, clippy `-p prelum-expand --all-targets --no-deps -D warnings`,
+  `tools/check-primitives.py` (258 known gaps, nothing new). Ledger not edited
+  (tools owned elsewhere): 91 passing entries available to shrink. Remaining:
+  `l3backend-dvips` vs expected `../l3backend-pdftex.def`; `prelum-cli`
+  `FileSource` hidden `.tex` lookup (`filehook-006/008`);
+  `prelum-box::Node::Kern` has no normal/explicit/acc subtype (`ltcmd001` kern
+  spacing); XeTeX missing-character diffs; active-char token identity in l3
+  analysis (`github-0876`/`ltcmd003`); `\scantokens` extra-brace errors
+  (`ltcmdhooks-002+`); structuredlog/hook ordering/shipout target residuals.
+- [ ] **LATEX-05 — Math/paragraph parity residuals.**
+  Triage `xetex_math_font` regression and `github-1289`; implement A13
+  `\looseness`, A14 `\parshape` line classes, A11 artificial demerits,
+  hyphenation reconstitution residuals.  Gate: targeted tests +
+  `tools/paragraph-fuzz.py` seeds 5–16.
+  *Status 2026-12-21:* `prelum-par` keeps TeX-style line-number-class
+  active nodes (`PendingBreaks`/artificial demerits/looseness selection,
+  per-line `Shape::at` widths); caller wiring `IntPar::Looseness` ->
+  `break_lines_with_lr_looseness` is present.  Evidence: 37 par tests
+  (incl. new artificial-demerits and looseness-after-artificial tests) +
+  15 hyphen tests pass with defaults, 37 par with `--no-default-features`;
+  `prelum-expand` par 24, etex_parshape 21 and xetex_math_font 2/2 pass;
+  clippy clean; wasm32 check both feature sets clean; layer check 0.
+  `prelum-math`: tested `mathsy_param`/`mathex_param` hooks; `clean_box`/
+  `clean_box_items` unwrap lone unshifted HList/VList and simplify inner
+  boxes; `rebox` handles VList and single-glyph italic-correction kern;
+  fraction/\overline/\underline rules use running `NULL_DIMEN` width
+  (`\showbox` `x*`); fixed `text-mode` `Params::text_direction`; 225 math
+  tests + 2 doctests and 7 `text-mode` tests pass.  `xetex_math_font`
+  regression verified green.  `github-1289` remaining normalized diffs are
+  not math-crate: pdftex lacks mmode `\ ` normal-space glue, zero kern in
+  `(3)` tag, vertical `\glue -1.94444`, and showbox `\kern` spacing/
+  `display` markers (expand/showbox-owned, latter LATEX-07); xetex fails
+  earlier loading `TU/lmr`/`lmroman10` OTF (nullfont, `\lineht@` 0.0pt vs
+  1.94444pt, font/expand-owned).  `paragraph-fuzz.py 5..16 100`: seed 5
+  stays 2/100; seeds 6–16 have 1–6/100 mismatches (line-break/kern/position
+  drifts) still to triage.  Checkbox stays open for those expand/CLI/font
+  residuals and fuzz triage.
+  *Status 2026-12-22:* fixed `prelum-par::breaks_of` discretionary penalty
+  range (tex.web:16406): positive penalty >= `\inf_penalty` (10000) inhibits
+  the break, <= `\eject_penalty` clamps to a forced break; penalty nodes use
+  the same clamp and `Break.forced` reflects a clamped discretionary.  New
+  `an_infinite_discretionary_penalty_inhibits_the_break` and
+  `a_discretionary_penalty_at_eject_penalty_is_forced` tests in
+  `prelum-par/tests/par.rs` (both fail on the old code).  `paragraph-fuzz.py
+  5..16 100` went from 35 mismatches to 10: before 5:2, 6:6, 7:1, 8:6, 9:2,
+  10:1, 11:3, 12:5, 13:1, 14:2, 15:3, 16:3; after 5:1, 6:0, 7:0, 8:2, 9:1,
+  10:0, 11:1, 12:3, 13:0, 14:0, 15:2, 16:0.  The remaining 10 are all
+  expand/box-owned and every one becomes SAME with the offending feature
+  removed: 9 are explicit `\kern1pt` (Node::Kern has no normal/explicit
+  subtype, so par hyphenation treats explicit kerns as normal and hyphenates
+  the following word): seed 5 doc11 cmd28 `setchar45` vs `setchar99`;
+  seed 8 doc3 cmd13 `right3 328586` vs `262144`; seed 8 doc15 cmd53
+  `right3 566349` vs `44363`; seed 9 doc5 cmd59 `right2 -18205` vs
+  `w2 -18205` (same h; line break later cmd70 `setchar45` vs `setchar108`);
+  seed 11 doc80 cmd210 `setchar102` vs `setchar14`; seed 12 doc0 cmd227
+  `setchar45` vs `setchar105`; seed 12 doc11 cmd42 `x0 196608` vs `pop`;
+  seed 12 doc72 cmd130 `setchar102` vs `setchar14`; seed 15 doc87 cmd117
+  `right2 -18205` vs `w2 -18205` (same h; break differs later).  The tenth
+  is seed 15 doc1 cmd115 `pop` vs `y0 786432`: TeX wrapup inserts a null
+  discretionary after a ligature whose last component is the hyphen char
+  (`---` emdash, tex.web:20182), while expand `interp/lig.rs` only does it
+  for `Piece::Glyph`; adding `\discretionary{}{}{}` after `---` or removing
+  `---` gives SAME.  Verification: 40 par tests default and
+  `--no-default-features`, 15 hyphen, 53 box pass; clippy (`-D warnings`)
+  both par feature sets clean; wasm32 check both clean; `check-layers.py` 0;
+  `tools/trip.py` 72 complaints (floor 72); `py_compile` clean.
+- [ ] **LATEX-06 — Tracing/error/file I/O parity (A8/E4).**
+  `\tracingassigns`, error wording/context/recovery, `\read` wrapping, UTF-8
+  filenames (`github-0519`), input path semantics (`github-0414/0422`),
+  missing trailing output (`tlb-clubpenalty`).  Gate: representative
+  base/tools/graphics subsets; `cargo test -p prelum-expand`.
+- [ ] **LATEX-07 — e-Trip transcript parity after ligature fix.**
+  After line 94, the next gaps are kern subtype display
+  (normal vs explicit: `\kern3.0` vs `\kern 3.0`, requiring a `Node::Kern`
+  subtype), `\marks` bad-register diagnostics, and the remaining
+  show/transcript differences (currently 2473 vs 3836 normalized lines,
+  2341 differing positions).  Gate: `python3 tools/etrip.py`; track line
+  frontier as fixes land.
+  *Status 2026-12-22:* e-Trip frontier advanced from normalized line 116 to
+  **line 610** (lines 1-609 match with
+  `max_print_line=72 half_error_line=32 error_line=64 python3 tools/etrip.py
+  --cli target/release/prelum`; the widths come from `etrip/texmf.cnf` and
+  the tool does not set them itself).  Fixed in `prelum-expand`: kern
+  subtype printing via reserved Tag markers (normal font kern `\kern3.0`,
+  explicit/accent `\kern 3.0`, accent suffix ` (for accent)`, accent kerns
+  tagged, discretionary lists accept kern tags); display math `, display`
+  marker and TeXXeT `\beginM`/`\endM` + kerns from
+  `\predisplaydirection`; `\lastnodetype` for math lists (noads = 15,
+  empty = -1); `\inputlineno` inside `\write` isolation; `\tracingifs`
+  entry/delimiter lines; e-TeX `reassigning` no-save and tracingrestores
+  stop-at-zero; Bad register/interaction wording and help; group metadata
+  stack with `\tracinggroups`, `\currentgrouptype` codes (adjusted hbox,
+  insert/vadjust, vcenter, math choice/left/shift) and annotated
+  `\showgroups` (box context/packaging, branch counters, alignment state);
+  output routine consumes its opening brace in `scan_left_brace` instead of
+  opening an extra simple group; `\protected`/`\unexpanded` through
+  `\bgroup` and scan_tokens brace rules; tracingmacros ordering and
+  `tracingonline` no longer clearing the log copy; deferred
+  `\openout`/`\write`/`\closeout` whatsits shown and run in ship order.
+  Gates: `python3 tools/trip.py --cli target/release/prelum` -> 72
+  complaints agree (floor 72); `cargo test --release -p prelum-expand` 70
+  targets pass (new `tests/latex07.rs` 10 tests; discretionary/lastbox/lists
+  tests account for kern Tag metadata and e-TeX reassigning; io tests use
+  `\immediate` where they expect direct stream effects); clippy
+  `-D warnings` clean; wasm32 check clean; `tools/check-primitives.py` 258
+  known gaps nothing new.  Remaining gap at the gate: normalized line 610 is
+  `Memory usage before: 52&185; after: 36&179; still untouched: 1671` from
+  `tracingstats=4` ship-out accounting, which `tools/etrip.py`'s NOISE list
+  does not filter (unlike upstream `etriptest.test`, which treats memory
+  stats as diff noise); prelum does not emulate TeX allocator counters, so
+  the gate stops there without a tools/ edit.  Ignoring memory-stat lines,
+  the next genuine mismatch is at `(etrip.out)` vs
+  `(./etrip.out) ( Warning: ...)`: relative opened-file display lacks `./`,
+  `\tracingnesting` different-file group/conditional warnings are missing,
+  and the `\scantokens`/`\tracingscantokens`/`\readline`/`\everyeof`
+  section after line 604 diverges (file-ended-in-definition and warning
+  context recovery).  Follow-up (tools): `tools/etrip.py` now sets the
+  e-Trip `max_print_line=72/half_error_line=32/error_line=64` environment
+  widths, resolves `--cli` to an absolute path, and filters upstream
+  `Memory usage before:` noise like `etriptest.test` (2 tests); the gate now
+  stops at normalized line 610 `(etrip.out)` vs `(./etrip.out) (`.  Checkbox
+  stays open for those and later sections (`\marks` sparse arrays
+  diagnostics, etc.).  No lock edits; no commits.
+  *Status 2026-12-22 (e-Trip transcript parity complete):* Front-line
+  frontier: **complete (3833/3833 normalized lines, 0 remaining e-Trip
+  gaps)**.  `python3 tools/etrip.py --cli target/release/prelum` reports
+  `ok   etrip: 3833 transcript lines match etrip.log`.  Fixed the remaining
+  sections: e-TeX saved hyphenation codes (`\savinghyphcodes`) for pattern
+  words and `\hyphenation` exceptions, ini trie transition, transparent
+  empty ligatures, boundary-ligature pre-break text, and retained
+  discretionary nodes; saved discards and LR/RL hyphenation with direction
+  marker breakpoints; penalty arrays (`\ETC.` tracing display,
+  `\interlinepenalties` reset in `normal_paragraph`, paragraph-global line
+  numbering); deferred page contributions with TeX build_page triggers,
+  contribution ordering and kern Tag preservation through `\vsplit`/page
+  discards; showbox/showlists recent contributions.  Updated stale test
+  expectations (`io`/`latex02`/`latex04` `./` file traces, void `\wd`,
+  showlists spacefactor, unbox recent contribution).  Gates: release build,
+  e-Trip full transcript match (3833 lines), trip 72 complaints agree (floor
+  72), `cargo test --release -p prelum-par` and `-p prelum-expand` pass,
+  clippy `-D warnings` clean, wasm32 check clean,
+  `check-primitives.py` 258 known gaps nothing new, `check-layers.py` 0
+  problems.  Checkbox stays open per LATEX-07 convention; no commits.
+- [ ] **PDF-01 — `prelum-pdf` M8a geometry/object layer (reuse-first).**
+  New crate over `prelum-scene`: use `torcular-syntax`/`typographia/lopdf`
+  for object model/xref/serialization (no private object layer), same-org
+  image fork/decoders where applicable; keep only Scene→PDF mapping, sp→bp +
+  single page flip, Rect/Path/Clip/Image/Shading/Tiling/PageBreak, outline
+  text via `Glyphs`, `-T pdf` CLI feature.  Gate: `qpdf --check`, double-run
+  byte identity, `torcular render` vs SVG at 0.05% tolerance (fix stale
+  `TORCULAR` path in `tools/svg-pixels.py`), multi-page doc.
+  *Status 2026-12-21:* M8a implemented and refactored to reuse-first:
+  `object.rs` is a thin helper over `torcular-syntax` (no private serializer/
+  xref); PNG decode uses `typographia/image` (pure-Rust feature set), JPEG is
+  raw DCT passthrough; `README.md` records the reuse map. 6 unit + 19
+  integration + CLI pdf tests pass, wasm check passes, external pdfinfo/mutool/
+  pdftoppm/Torcular smoke tests pass.  `tools/pdf-svg-parity.py` added (SVG vs
+  PDF pixel gate at 0.05%/8-255 with torcular/poppler/mupdf, visible SKIP,
+  JSON report, unit tests; fixed `svg-pixels.py` `first_page` TypeError).
+  Shape fixture: poppler and mupdf give 0 differing pixels; torcular renderer
+  differs on 165 edge pixels (0.0318% of page pixels, within the 0.05% gate;
+  1px antialias/edge offset) while PDF ink matches, so the ladder passes.
+  Text fixture note: host resvg 0.50 does not render the embedded WOFF2
+  `@font-face` (blank SVG pixmap), and Inkscape's limited font-face support
+  shifts metrics 2–3px, so text-page parity emits a visible SKIP pending a
+  WOFF2-capable SVG rasteriser or installed font.  Remaining: run the parity
+  gate over the fixture set (including text/font pages) and qpdf check (qpdf
+  not installed locally); tiling/multi-page smoke covered.
+  *PDF parity matrix (2026-12-22):* bounded matrix in
+  `/tmp/deveco/pdf-parity-matrix` using private CLI copy
+  `/tmp/deveco/prelum-pdf-parity` and `tools/pdf-svg-parity.py --page N`
+  (0.05%/8-of-255 unchanged): `multipage` pages 1–2 pass 0/3125000
+  differing pixels on poppler/mupdf/torcular; `oracle` baseline passes
+  0/6250000 on all three via `tools/pdf-oracle.py`. Fixtures
+  `/tmp/deveco/pdf-parity-matrix/fixtures/*.tex`, outputs
+  `/tmp/deveco/pdf-parity-matrix/out/<fixture>/`, JSON reports
+  `/tmp/deveco/pdf-parity-matrix/reports/<fixture>-page<N>-<renderer>.json`,
+  summary `/tmp/deveco/pdf-parity-matrix/summary.{json,txt}`.
+- [ ] **PDF-02 — M8b fonts, transparency, metadata.**
+  Type1 whole-program `/FontFile` + `/Encoding` + `/Widths`, TJ pinning,
+  ExtGState `/ca`/`/CA`/`/BM`, Form/Group `/Group`, `Mask` `/SMask`, shading/
+  tiling patterns, `/Info`/`/ID` deterministic/omitted.  Gate: text chapters
+  0.05%, `pdftotext` returns document text, transparency blocks.
+  *Status 2026-12-22:* M8b implemented in `prelum-pdf` and the CLI `pdf`
+  feature.  `Fonts::type1_program` exposes whole Type 1 programs (PFB/PFA);
+  `src/font.rs` makes the headerless clear+binary `/FontFile` stream
+  (`Length1`/`Length2`, like pdfTeX), descriptor metadata and TFM-derived
+  `/Widths`; `/Encoding` differences follow the program/effective encoding;
+  text emits `BT`/`Tf`/`Tm`/`TJ` with per-glyph advance/offset pinning and
+  falls back to outlines for virtual/OpenType/unencoded runs.  `/Info`
+  (constant Producer), omitted `/ID`, no dates.  10 unit + 29 integration +
+  3 CLI pdf tests pass in release; wasm32 check and `check-layers.py` pass.
+  External: `pdftotext` returns `A B fi`, `pdffonts` shows embedded Type 1
+  `CMR10` (whole program, no subset), mutool/Ghostscript/torcular render; the
+  text fixture's text region matches pdftex's PDF at 0/12803 differing pixels
+  (600 dpi, poppler and mupdf); opacity/blend and fading fixtures match
+  pdflatex's PDF at 0.006%/0.14% (poppler) and 0.003%/0.00% (mupdf) over the
+  ink box.
+  Remaining: run the full text-chapter and `tikz-transparency/019-027`
+  corpus gates once the pgf corpus is generated; qpdf unavailable locally.
+  *PDF parity matrix (2026-12-22):* `path-stroke` (poppler/torcular 0,
+  mupdf 0.03678%), `clip` (0.01998% all), `opacity` (0 all), `blend`
+  (0 all), `shading` (0 all), `images` PNG+JPEG (0 all) and `type1-text`
+  (`--outlines` SVG vs embedded Type 1 subset `RLRHHD+CMR10` with
+  `--pdf-compress=on --pdf-version=1.4 --pdf-title=... --pdf-author=...`:
+  0.02494%/0.02102%/0.02378%) pass; fixtures/reports under
+  `/tmp/deveco/pdf-parity-matrix/{fixtures,reports}/...`.
+  Failure recorded: `pattern` tiling fixture fails all three renderers on
+  ink-box edges (`SVG (0,0,2499,2499)` vs poppler `(0,0,1875,2499)` and
+  mupdf/torcular `(0,625,1874,2499)`; reports
+  `/tmp/deveco/pdf-parity-matrix/reports/pattern-page1-<renderer>.json`,
+  diff artifacts in `.../pattern-page1-<renderer>-artifacts/`). Tile
+  geometry/black-pixel count matches (1,562,500 px, same sampled grid);
+  the failure is resvg page-border antialias fringe plus poppler/mupdf
+  pattern-edge antialiasing, not a PDF pattern-matrix bug; thresholds
+  unchanged.
+- [ ] **PDF-03 — M8c subsetting/Type0/links/outlines/compression.**
+  Type1 subsetting, OpenType/CFF `/Type0`+`/Identity-H`+`/FontFile3`,
+  `/ToUnicode` (adapt Torcular helpers with NOTICE attribution), `Op::Link`/
+  annotation scene opcode, outlines, optional Flate, PDF version controls.
+  Gate: `pdffonts`, `qpdf --json` `/Annots`/`/Dest`/`/Outlines`/`/Info`,
+  subset size check.
+  *Status 2026-12-22:* M8c PDF behaviour implemented in `prelum-pdf` plus
+  CLI wiring: `src/subset.rs` keeps only `.notdef` + used Type 1
+  CharStrings, rewrites `/FontName`/`/Encoding`, re-encrypts eexec,
+  updates `Length1`/`Length2` and uses a deterministic six-letter
+  `<TAG>+Name` subset tag (whole-program fallback when unsafe);
+  `src/opentype.rs` reads sfnt metadata and writes `/ToUnicode` CMaps;
+  `src/sfnt.rs` adds glyph-id-preserving CFF and TrueType subsetting
+  (`<TAG>+Name` deterministic tag on Type0/CIDFont/FontDescriptor;
+  `.notdef` + used glyphs kept, unused CFF CharStrings become `endchar`,
+  unused `glyf`/`loca` entries become empty, composite components are
+  pulled into the kept set; CFF Top DICT rebuilt with updated offsets,
+  charset/Encoding/Private/local Subrs preserved, global Subrs/strings
+  untouched; required sfnt tables kept, `cmap`/layout tables dropped,
+  table checksums and `head.checkSumAdjustment` rebuilt). Whole-program
+  fallback when OS/2 `fsType` bit 8 forbids subsetting, CFF is CID-keyed
+  (ROS/FDArray/FDSelect), or the program shape is unsafe; CFF stays in an
+  OpenType container (`/FontFile3 /Subtype /OpenType`, no bare
+  `/CIDFontType0C`). `Fonts::{open_type_program, open_type_glyph_id,
+  open_type_glyph_name}` drive Type 0 embedding — CFF `/CIDFontType0` +
+  `/FontFile3 /OpenType`, TrueType `/CIDFontType2` + `/FontFile2` +
+  `/CIDToGIDMap /Identity`, `/Identity-H`, `/W` from layout advances,
+  `/ToUnicode` from provider glyph names.
+  `write_with`/`WriteOptions` adds deterministic Flate, version control
+  (1.0–1.7, 2.0), info metadata, `/Lang`, link annotations (`/Annots`,
+  `/Subtype /Link`, `/Border`, `/Rect`, `/A /URI` or `/Dest`) and nested
+  outlines (`/Outlines` tree with `/Dest`); annotations/outlines use this
+  additive API instead of a scene `Op` because `prelum-svg` matches `Op`
+  exhaustively. Verified: 17 unit + 38 integration tests pass in release
+  (`cargo test --release --locked -p prelum-pdf`), wasm32 check passes,
+  `check-layers.py` 0 problems; the `prelum-font-otf` dev-dependency
+  parses each subset and matches the original outlines, advances and
+  glyph names (including subr-using CFF glyphs and TrueType composite
+  components); measured subsets: `lmmono12-regular.otf` 63012 → 28112
+  bytes (44.6%), Fonetika TTF 7456 → 2428 bytes (32.6%), composite Roboto
+  TTF 22116 → 2448 bytes (11.1%); `pdftotext`/`pdffonts`/`mutool`/`pdfinfo`
+  checks pass (`BHZWIA+LMMono12-Regular CID Type 0C (OT) Identity-H yes
+  yes yes` → `ABfi`; `XRFWZK+FonetikaDaniaIwonaeRegular CID TrueType
+  Identity-H yes yes yes` → `ABfi`; Type 1 `RLRHHD+CMR10` → `A B fi`);
+  `tools/pdf-svg-parity.py` shape fixture 0/517713 differing pixels on
+  poppler, mupdf and torcular. The CLI `-T pdf` path now exposes the
+  `WriteOptions` controls: `--pdf-compress=on|off`/`--no-compress-pdf`,
+  `--pdf-version=1.4|1.7|2.0`, `--pdf-title`/`--pdf-author`/`--pdf-subject`/
+  `--pdf-keywords`/`--pdf-creator` and `--pdf-language` (defaults compressed,
+  1.7; invalid values are usage errors); `cargo test --release -p prelum-cli
+  --features pdf` and `check-layers.py` pass. Remaining: scene/CLI authoring of
+  links/outlines (`Op::Link` needs coordinated prelum-scene/prelum-svg
+  work), CLI xetex pdf test still expects the untagged
+  `/BaseFont /LMMono12-Regular` (needs the subset-tag assertion, out of
+  scope here), CID-keyed CFF / bare `/CIDFontType0C` subsetting
+  (whole-program fallback), full corpus gates, and qpdf `--json`
+  verification (qpdf not installed locally; tests self-skip).
+  *PDF parity matrix + tooling (2026-12-22):* `xetex-otf`
+  (`lmmono12-regular.otf` CFF Type 0 subset `OUJIUL+LMMono12-Regular`) vs
+  `--outlines` SVG passes poppler 0.02355%, mupdf 0.02368%, torcular
+  0.02794%; `type1-text` exercises PDF-03 compression,
+  `--pdf-version=1.4`, `/Info` Title/Author (header `%PDF-1.4`,
+  `FlateDecode` streams, `pdffonts` Type 1 subset). `tools/pdf-svg-parity.py`
+  gained optional `--page N` (multi-page comparison via per-page renderer
+  commands) and JSON output for visible SKIP (`--json` written on missing
+  input/renderer skip, exit 43); `tools/tests/test_pdf_svg_parity.py`
+  covers page extraction/commands/skip JSON. `python3 -m py_compile` and
+  `python3 -m unittest tools/tests/test_pdf_svg_parity.py
+  tools/tests/test_pdf_oracle.py` pass (12 tests); `check-layers.py` 0
+  problems. Full matrix results/paths recorded in PDF-01/PDF-02 statuses.
+- [ ] **PDF-04 — Implement missing `\pdf*` primitive groups (117).**
+  Wire PDF/image/graphics/text/font/link/annotation primitives to `prelum-pdf`
+  and scene; shrink `tools/primitives.baseline`; gate with
+  `tools/pdftex-tests.py` + per-primitive comparison to pdflatex.
+- [ ] **PDF-05 — Graphics/image engine path (B4/C6/J11).**
+  PNG/JPEG/PDF inclusion, EPS/PS driver messages, UTF-8 filenames,
+  `\XeTeXpicfile`/`\XeTeXpdffile` + XDV image opcode, image corpus gate.
+  *Status 2026-12-22 (direct PNG/JPEG psfile + epsfile):* In `micro-gs`,
+  image file placement now accepts direct PNG/JPEG bytes (magic + IHDR/SOF
+  dimension parsing) alongside Photoshop-style EPS wrappers.  Direct images
+  use native pixel dimensions at 72 dpi (one pixel = one big point) when no
+  box or `rwi`/`rhi` is given, keep `interpolate=false`, and preserve explicit
+  box/`rwi`/`rhi`/CTM geometry; EPS wrapper geometry is unchanged.  Malformed
+  headers and invalid ASCII85/Magick dimensions are rejected safely without
+  panics.  In `prelum-scene`, the direct special parser now recognizes both
+  `psfile=` and `epsfile=` case-insensitively while `ps:` parameter handling
+  still extracts both names.  Added 6 micro-gs unit tests and 6 scene image
+  tests (`crates/prelum-scene/tests/images.rs`) for raw PNG/JPEG, native
+  dimensions, explicit box/scale/transform, EPS wrappers, top-level epsfile,
+  and malformed files.  `cargo test --release -p micro-gs -p prelum-scene`
+  passes (54 micro-gs unit + 6 scene images + 3 layout + 10 patch + 26 scene
+  + 1 doctest), clippy `--all-targets --no-deps -- -D warnings` clean,
+  wasm32 check clean for both crates, `check-layers.py` 0 problems.
+  `tools/image-corpus.py`/`images.baseline` were left untouched per scope;
+  after rebuilding the CLI, re-record expected to clear
+  `special:psfile-raw` and `special:epsfile-eps` (leaving 4 pdfTeX primitive
+  fixtures + `special:xetex-picfile` = 5 known failures and 4 passing probes).
+  Remaining: pdfTeX image/PDF primitives (`\pdfximage` etc.), XeTeX native
+  image primitives, and pixel-level image corpus checks.
+  *Status 2026-12-22 (PDF page inclusion in `prelum-pdf`):* Added
+  `crates/prelum-pdf/src/pdf_image.rs`: `image::is_pdf` / `pdf_image::is_pdf`
+  detect `application/pdf`, `application/x-pdf`, or `%PDF-` magic within the
+  first 1024 bytes (magic takes precedence over other mimes), and
+  `Renderer::draw_image` routes those bytes to
+  `pdf_image::embed_page(&mut Document, &[u8]) -> Result<ObjectId, Error>`.
+  The source is loaded with `torcular_syntax::LazyDocument::open_bytes` plus
+  page `page_document` closure; page 1 only is extracted. Encrypted sources
+  (including empty-password and password-required cases) return
+  `Error::UnsupportedImage { mime: "application/pdf" }`; malformed/empty/no-page
+  PDFs, invalid boxes, bad content streams/filters, or missing referenced
+  objects return `Error::InvalidImage` without panicking, and content decode
+  is bounded by `DEFAULT_MAX_DECOMPRESSED_SIZE`. The Form uses the source
+  MediaBox/CropBox (CropBox intersected with MediaBox when both are valid) as
+  `/BBox` plus a `/Matrix` normalizing that box to the unit square, copies
+  inherited `/Resources`, `/Group`, nested XObjects/patterns/shadings/fonts/
+  ExtGState/streams via a deterministic key-sorted deep copy that renumbers
+  source objects above the destination `max_id` (avoiding collisions and
+  preserving stream filters/raw data), and is emitted at the existing
+  `Op::Image` placement CTM as `/X1 Do` while incrementing
+  `Report::images`. Repeated inclusions duplicate deterministically; no
+  cross-inclusion sharing cache. Added unit detection test plus 3 integration
+  tests in `crates/prelum-pdf/tests/pdf.rs`:
+  `pdf_pages_are_included_as_form_xobjects_with_resources` (compressed source
+  containing rules/path/shading/image/text; asserts `/Subtype /Form`,
+  `/FormType 1`, `/BBox [0 0 50 50]`, `/Matrix`, `/XObject`, nested
+  `/Subtype /Image`, `/Font`, `/Shading`, `/ExtGState`, byte determinism,
+  fallback magic with `application/octet-stream`, compressed destination
+  determinism, qpdf check, pdftotext `AB`, pdftoppm PNG),
+  `pdf_inclusion_selects_the_first_page_of_a_multi_page_source` (50x50 page 1
+  chosen over 100x100 page 2; pdftotext `A`),
+  `malformed_and_encrypted_pdfs_are_errors` (empty/malformed/no-page input is
+  `InvalidImage`, encrypted input is `UnsupportedImage`/`InvalidImage`).
+  Verified `cargo test --release -p prelum-pdf` (18 unit + 1 golden + 42
+  integration pass), clippy `--all-targets --no-deps -- -D warnings` clean,
+  `cargo check --locked --target wasm32-unknown-unknown -p prelum-pdf` clean,
+  and `python3 tools/check-layers.py` 0 problems. Remaining gaps: no
+  `Op::Image` page-selection convention so non-first pages are not selectable;
+  source `/Rotate` and `/UserUnit` are not applied; annotations/AcroForm and
+  tagged structure are not copied; no dedupe cache for repeated PDFs;
+  `\XeTeXpdffile`/`\XeTeXpicfile` XDV and pdfTeX `\pdfximage` primitive paths
+  plus the image corpus gate remain outside this crate scope.
+  *Status 2026-12-22 (bounded PDF psfile/epsfile placement):* Added
+  `crates/micro-gs/src/pdf.rs` with `pdf::page_dimensions(&[u8]) -> Option<(f64, f64)>`:
+  a bounded no-dependency PDF reader (1024-byte `%PDF-` header window, object
+  cap 65536, value depth 32, container cap 4096, node budget 65536, page-tree
+  depth 64/page cap 4096) that selects page 1 through Catalog/Pages/Kids,
+  parses page or inherited MediaBox/CropBox including indirect references,
+  intersects both boxes when present, and falls back to 72x72bp for a valid
+  PDF whose box cannot be parsed (for example objects hidden in compressed
+  object streams).  Obvious malformed input, no-page documents, and encrypted
+  PDFs (`/Encrypt` in trailer/xref stream) are rejected gracefully without
+  panics; no declared lengths drive allocations.  In `micro-gs`, `Raster`
+  dimensions are now `f64` big points; `raw_raster`/`image_info` detect direct
+  `%PDF-` bytes after PNG/JPEG and emit the original bytes with mime
+  `application/pdf`, `direct=true`, and `interpolate=false`.  Existing
+  `place_file` and `setspecial` paths preserve explicit box/`rwi`/`rhi`/CTM
+  geometry.  In `prelum-scene`, `src/codec.rs` now accepts `application/pdf`
+  in `Op::encode`/`Op::decode`, and top-level case-insensitive
+  `psfile=`/`EPSFILE=` already route through `special_file`/`place_file`.
+  Added 5 micro-gs tests (raw PDF dimensions/bytes, inherited MediaBox plus
+  CropBox, explicit rwi/rhi and box+scale, 72bp fallback, malformed/encrypted)
+  and 7 scene image tests (`crates/prelum-scene/tests/images.rs`: top-level
+  psfile PDF, top-level EPSFILE PDF with CropBox, explicit rwi/rhi, `ps:`
+  explicit box+scale, 72bp fallback, codec roundtrip, malformed/encrypted).
+  Verified `cargo test --release -p micro-gs -p prelum-scene` passes (59
+  micro-gs unit + 13 scene images + 3 layout + 10 patch + 26 scene + 1
+  doctest), clippy `--all-targets --no-deps -- -D warnings` clean, wasm32
+  check clean for both crates, `check-layers.py` 0 problems.  Embedding of
+  this `Op::Image` is covered by existing `prelum-pdf` PDF tests; no
+  cross-crate test was added because `prelum-pdf` depends on `prelum-scene`.
+  Remaining gaps: pdfTeX image/PDF primitives (`\pdfximage`,
+  `\pdfrefximage`, `\pdfobj`, ...), XeTeX `\XeTeXpicfile`/`\XeTeXpdffile`
+  and XDV page/image opcode or `Op::Image` page selection (page 1 only; no
+  non-first-page convention), compressed object-stream MediaBox parsing in
+  micro-gs (currently 72x72 fallback), and `/Rotate`/`/UserUnit` handling.
+  Tools/`images.baseline` and CLI were left untouched per scope; rebuilding
+  and re-recording the J11 corpus remains to clear the raw/epsfile probes.
+  *Status 2026-12-22 (J11 PDF probe and baseline re-record):* Extended
+  `tools/image-corpus.py` to 10 cases with `special:psfile-pdf`, using a
+  generated deterministic one-page 12x8bp PDF (`tiny_pdf()`, no external
+  fixture) placed by `\special{psfile="tiny.pdf" rwi=400 rhi=400}`.  The
+  probe checks DVI keeps the `psfile=` special, `-T pdf` embeds a
+  `/Subtype /Form` XObject (or image XObject), and `-T svg --outlines`
+  contains `<image>` with `data:application/pdf;base64,` (decoded bytes equal
+  `tiny.pdf`).  With `target/release/prelum` (lua+pdf), full
+  `python3 tools/image-corpus.py --cli target/release/prelum` reports
+  `5 passed, 5 known failures`: passing `special:psfile-eps`,
+  `special:psfile-raw` (PNG and JPEG each produce `/Subtype/Image`),
+  `special:psfile-pdf`, `special:epsfile-eps`, and `special:xdv-image`;
+  remaining known failures are `pdftex:jpgcopy`, `pdftex:pdfimage`,
+  `pdftex:pdfobjfile`, `pdftex:pdfreuse` (missing pdfTeX primitives) and
+  `special:xetex-picfile` (`\XeTeXpicfile` not implemented).  The ledger
+  already held only those 5 entries; shrink-only `--record`
+  (`--work /tmp/j11-record --record`) confirmed `5 passed, 5 known failures
+  recorded` with no entries added or dropped, and the provenance comment was
+  corrected from the stale 9-case/7-known figures to 10 cases / 5 passed /
+  5 known.  `python3 tools/gate02.py --only j11-images --cli
+  target/release/prelum` PASSes (`1 passed, 0 skipped, 0 failed`; `ok
+  image-corpus: 5 passed, 5 known failures`).  Tests: extended
+  `tools/tests/test_image_corpus.py` (tiny PDF validity/determinism,
+  Form/image and application/pdf data-URI markers, passing and failing
+  `psfile-pdf` target paths) and added j11 `--baseline-dir` forwarding in
+  `tools/tests/test_gate02.py`; 31 targeted tests OK, `py_compile` clean,
+  `check-layers.py` 0 problems.  Remaining gaps: pdfTeX image/PDF primitives
+  and `special:xetex-picfile` / `\XeTeXpdffile` native XDV path stay open;
+  pdfreuse rewrite/shell-escape mode and pixel-level image comparison remain
+  unexercised.
+  *Status 2026-12-22 (page rotation and UserUnit):* `prelum-pdf`
+  `pdf_image::embed_page` now honours inherited `/Rotate` (clockwise,
+  multiples of 90 normalized modulo 360) and `/UserUnit` (inherited positive
+  scale for page dimensions in 1/72-inch units). The form `/Matrix` applies
+  the display rotation and normalization to the unit square (including
+  non-zero box origins and 90/270 swaps); `/BBox` and form content are
+  scaled for non-unit `/UserUnit` (a `U 0 0 U 0 0 cm` prefix), keeping
+  `UserUnit=1` output byte-identical and making the form's displayed size
+  match a viewer. Malformed `/Rotate` (wrong type, non-multiple of 90,
+  non-integral) is ignored as 0; malformed `/UserUnit` (non-numeric,
+  non-finite, non-positive, outside `[1e-6, 1e6]`, or overflowing the scaled
+  box) is ignored as 1.0; dangling attribute references remain
+  `InvalidImage`. `micro-gs::pdf::page_dimensions` now parses inherited
+  `/Rotate` and `/UserUnit` (including indirect values through the existing
+  bounded number dereferencer), scales the box, swaps width/height for
+  90/270, ignores malformed/absurd values, keeps the 72x72 fallback when no
+  valid box exists, and leaves node/depth/page limits unchanged. Added
+  three micro-gs unit tests (rotate 0/90/180/270 plus -90/450 normalization,
+  UserUnit 2 scaling, inherited/indirect/override values, malformed and
+  fallback cases) and three `prelum-pdf` integration tests using source PDFs
+  with an asymmetric black corner rule: structural `/BBox`/`/Matrix`
+  assertions for `/Rotate` 0/90/180/270 with `/UserUnit` 1 and 2, byte
+  determinism, nine pdftoppm 72-dpi pixel checks asserting the ink lands in
+  the expected corner at the expected displayed size, a shifted non-zero
+  MediaBox origin (`[10 20 110 70]`) rotation/scale check,
+  inherited/indirect equivalence, modulo-360 normalization, and
+  malformed-value fallback equality to the unrotated unit form. Verified
+  `cargo test --release -p prelum-pdf` (18 unit + 1 golden + 45 integration
+  pass), `cargo test --release -p micro-gs -p prelum-scene` (62 micro-gs
+  unit + 1 doctest, 13
+  scene images + 3 layout + 10 patch + 26 scene pass), clippy
+  `--all-targets --no-deps -- -D warnings` clean on both crates, wasm32
+  check clean for both, `python3 tools/check-layers.py` 0 problems, and
+  targeted `python3 tools/image-corpus.py --only special:psfile-pdf --cli
+  target/release/prelum` passed (1 passed, 0 known failures; existing CLI
+  binary). Remaining gaps: non-first page selection/`\XeTeXpdffile`/
+  `\pdfximage` primitive paths, annotations/AcroForm/tagged structure and a
+  dedupe cache for included pages, compressed object-stream MediaBox in
+  micro-gs (still 72x72 fallback), and pixel-level image corpus comparison
+  remain open.
+- [ ] **XETEX-01 — XeTeX completeness after P0-H1 format unlock.**
+  C1 missing `\XeTeX*` primitives, C2 interchartoks/UAX #14, C3 bidi/A4, C4
+  font features/scripts, C5 MATH/unicode-math, C7 XDV parity/dvipdfmx,
+  J10/J12 shaping/XDV gates.  Gate: XeTeX testfiles subset after harness
+  fix, `tools/xetex-tests.py`, `tools/t3-pixels.py`, `tools/pgf-sweep.py`.
+  *Status 2026-12-21:* font/shaper/Type1 subset advanced: `prelum-font-otf`
+  fixed MATH MathKern offsets (base is MathKernInfo table, not record array),
+  parses MathVariants/constructions/assemblies and exposes
+  variants/assembly/min-connector-overlap/italic/kern queries (`Font`);
+  `cmap` now reads formats 0/6/10/13 (missing-glyph/format coverage).
+  `prelum-shape` gained `ShapeOptions` for explicit direction/script/language/
+  OpenType feature settings (e.g. `liga=0`, `kern=0`), with plan/word cache
+  keys including settings; `shape()` keeps prior guessing defaults.
+  `prelum-type1` honours `/Encoding StandardEncoding def` (survey: 217/600
+  system PFBs use it), adds StandardEncoding name table + guilsingl chars,
+  and implements `seac` composition with base/accent StandardEncoding lookup,
+  `adx + sbx - asb` placement and nested-seac error.  Verified:
+  `cargo test --release -p prelum-font-otf -p prelum-shape -p prelum-math
+  -p prelum-type1` (all pass; new tests for MATH kern offset + Latin Modern
+  variants/assembly, cmap 0/6/10/13, liga/kern/direction/script, Type1
+  StandardEncoding/seac), `cargo check --locked --target
+  wasm32-unknown-unknown -p prelum-font-otf -p prelum-shape -p prelum-math
+  -p prelum-type1`, `python3 tools/check-layers.py` (0 problems),
+  `python3 tools/xetex-tests.py` (1 pass, 3 known failures:
+  badbmp/bug73/ctrlsym).  XeTeX testfile spot run
+  (`python3 tools/latex-testfiles.py --no-build-format --bundle base --config
+  build --file github-0081 --jobs 1`) remains blocked/unchanged (0 pass, 2
+  known failures) and a `--work /tmp/xe_survey` rerun and
+  `tools/package-matrix.py` xetex unicode-math run timed out at 120s/180s on
+  this host.  Remaining expand/CLI-owned gaps: font feature list is still
+  dropped in `prelum-expand` (needs ShapeOptions wiring), prelum-math still
+  consumes only TFM/Metrics parameters and cannot downcast to OpenType MATH
+  variants/assembly (needs a trait/bridge outside these crates), C1/C2/C3/C7
+  primitives/interchartoks/bidi/XDV tests and XeTeX format harness failures
+  remain.  Follow-up C7 fix: `prelum-dvi::FontTable::native_font` plus CLI
+  detection now writes classic `fnt_def`/`set_char` for TFM fonts in XDV and
+  native definitions/glyphs only for OpenType fonts, matching XeTeX; new
+  `prelum-dvi` test, 51+14 dvi/read tests pass, and
+  `tools/xdv-parity.py --mode both` now gives 0 differing pixels for rules
+  and text (was text FAIL ink boxes 399 vs 391).  Checkbox open for remaining
+  C1/C2/C3/C5/C7 gaps.
+  *Status 2026-12-22 (metrics/MATH bridge follow-up):* added an additive,
+  object-safe MATH bridge in `prelum-font`: canonical
+  `MathDirection`/`MathVariant`/`MathPart`/`MathAssembly`/`MathKernSide` plus
+  `scale_units`, and default-`None`/`0` `Metrics` methods for scalar-to-glyph
+  (`math_glyph`), scaled constants (`math_constant`), variants, assembly,
+  minimum connector overlap, kerning, italic correction and top accent
+  attachment; TFM keeps the defaults unchanged, `prelum-font-otf` re-exports
+  the types and delegates to its MATH tables (`Font` gained raw
+  `math_constant`). `prelum-math` now consumes the bridge: `var_delimiter`
+  selects OpenType variants and builds vertical glyph assemblies
+  (`build_opentype_assembly` overlap/glue sizing), `make_op` uses display
+  operator variants/assemblies, `make_radical` uses MATH rule/gap constants
+  and the rule-height sign box, `make_accent` uses horizontal accent
+  variants and top-accent attachments, and single sub/superscripts apply
+  `get_ot_math_kern`; TFM paths and existing tests are unchanged. Verified:
+  `cargo test --release -p prelum-font -p prelum-font-otf -p prelum-shape
+  -p prelum-math -p prelum-type1` (299 pass, 0 fail; including 7 new
+  `prelum-math/tests/ot_math.rs` mock-MATH tests and Latin Modern/Metrics
+  bridge tests), `cargo check --locked --target wasm32-unknown-unknown` for
+  those crates, `cargo clippy --release -p prelum-font -p prelum-math
+  -p prelum-font-otf --all-targets --no-deps -- -D warnings` (clean; fixed
+  existing dead test const/needless-range warnings), `python3
+  tools/check-layers.py` (0 problems), `python3 tools/xetex-tests.py` (1 pass,
+  3 known failures). Remaining: expand/CLI must still pass `ShapeOptions`/
+  feature lists and load/configure native math fonts; combined-script OT
+  gap/kern constants and accent assemblies remain math residuals; C1/C2/C3/
+  C7 primitives/interchartoks/bidi/XDV and XeTeX format-harness failures are
+  untouched, so the full gate and checkbox remain open.
+  *Status 2026-12-22 (combined scripts/accent assemblies follow-up):* added
+  additive `Metrics::has_math` (`is_new_mathfont`, default false, TFM
+  unchanged; `OtfFont` true exactly with a MATH table, tested on Latin Modern
+  Math and a text font), and finished the remaining math residuals through it:
+  `make_scripts` now uses OpenType MATH constants `subscriptTopMax`(9) and
+  `superscriptBottomMin`(13) for single scripts, `subSuperscriptGapMin`(15),
+  `superscriptBottomMaxWithSubscript`(16) and `superscriptBottomMin`(13) for
+  combined scripts with TFM rule/x-height fallbacks unchanged, and attaches
+  both `get_ot_math_kern` kerns (sub then sup) to the new hlist while offsetting
+  the superscript by `delta + sup_kern - sub_kern`; `otf_assembly_box` now
+  builds horizontal hlist assemblies as well as vertical vlist assemblies
+  (glyph advances, connector overlap glues, stretch ratio), and
+  `ot_larger_accent` walks horizontal variants then falls back to a horizontal
+  assembly on the original glyph at the body width, centering an assembly
+  accent with half its width and preserving glyph top-accent attachment.
+  Verified: `cargo test --release -p prelum-font -p prelum-font-otf
+  -p prelum-shape -p prelum-math -p prelum-type1` (303 pass, 0 fail; 4 new
+  `ot_math.rs` tests cover combined constants/gap/kerns, single top/bottom
+  maxima, TFM-only rule clearance with no math kerns, and accent assembly with
+  horizontal stretch glues; real LM metrics test now also asserts horizontal
+  empty variants + equal assembly), `cargo check --locked --target
+  wasm32-unknown-unknown` for those crates, `cargo clippy --release -p
+  prelum-font -p prelum-math -p prelum-font-otf --all-targets --no-deps -- -D
+  warnings` (clean), `python3 tools/check-layers.py` (0 problems), `python3
+  tools/xetex-tests.py` (1 pass, 3 known failures). Remaining expand/CLI-owned
+  work is unchanged: ShapeOptions/feature lists and native math font
+  configuration still live outside these crates; C1/C2/C3/C7 and XeTeX
+  format-harness failures leave XETEX-01 open.
+  *Status 2026-12-22 (fraction MATH follow-up):* reused the existing additive
+  `Metrics::has_math`/`math_constant` bridge (no new trait methods needed:
+  `OtfFont` already exposes all 56 MATH constants, including 5, 22, 26, 27
+  and 32..40). `prelum-math` `make_fraction` now, when family 2 has a MATH
+  table, reads `axisHeight`(5), `stackTopShiftUp`(22), `stackGapMin`(26),
+  `stackDisplayStyleGapMin`(27), text/display numerator and denominator shifts
+  (32/33/34/35), text/display numerator and denominator gap minima
+  (36/37/39/40), and `fractionRuleThickness`(38); explicit
+  `Bar::Thickness` still overrides the rule, and TFM paths keep `num1`/`num2`/
+  `num3`/`denom1`/`denom2`, extension rule thickness and 7/3-rule clearances.
+  Fraction delimiter sizing now reads `delim1`/`delim2` from the symbol font
+  via `symbol_param` instead of the extension font (matching TeX/XeTeX and
+  their existing MATH aliases). Added 3 mock-MATH tests (14 in `ot_math.rs`)
+  covering display/text shifts, rule and explicit thickness, style-dependent
+  gap minima, and no-rule `atop` stack constants; all TFM fraction and
+  overline/underline tests are unchanged. Verified: `cargo test --release -p
+  prelum-font -p prelum-font-otf -p prelum-shape -p prelum-math
+  -p prelum-type1` (306 pass, 0 fail), wasm32 check for those crates, clippy
+  clean, `check-layers.py` 0 problems, `xetex-tests.py` 1 pass/3 known
+  failures. Remaining: OpenType MATH overbar/underbar constants and stretchy
+  over/under accents are untouched; expand/CLI feature/math-font wiring and
+  C1/C2/C3/C7 gates leave XETEX-01 open.
+  *Status 2026-12-22 (overbar/underbar MATH follow-up):* reused the existing
+  `Metrics::has_math`/`math_constant` bridge (no new trait methods needed;
+  `OtfFont` already exposes MATH constants 43-48 and 52). `make_over` and
+  `make_under` now consume `overbarVerticalGap`(43),
+  `overbarRuleThickness`(44), `overbarExtraAscender`(45),
+  `underbarVerticalGap`(46), `underbarRuleThickness`(47) and
+  `underbarExtraDescender`(48) when family 2 has MATH, with `overbar` taking
+  a separate extra-ascender gap; `make_radical` now consumes
+  `radicalExtraAscender`(52), falling back to the sign height when the
+  constant is absent. TFM paths keep 3x-rule gap, single rule thickness and
+  equal extra ascender/descender, and all overline/underline TFM tests pass.
+  Added mock-MATH over/under test (15 in `ot_math.rs`), extended radical test
+  for constant 52, and asserted Latin Modern MATH constants 43-48/52 through
+  the bridge. Verified: full scoped test suite 307 pass / 0 fail, clippy
+  clean, wasm32 check, `check-layers.py` 0 problems, `xetex-tests.py` 1
+  pass/3 known failures. Remaining: native stretchy over/under accents,
+  expand/CLI feature/math-font wiring and C1/C2/C3/C7 gates keep XETEX-01
+  open.
+  *Status 2026-12-22 (operator limits MATH follow-up):* reused the existing
+  `Metrics::has_math`/`math_constant` bridge (no new trait methods needed;
+  `OtfFont` already exposes all 56 MATH constants). `prelum-math` `limit_box`
+  now reads actual OpenType constants 18 `upperLimitGapMin`, 19
+  `upperLimitBaselineRiseMin`, 20 `lowerLimitGapMin`, 21
+  `lowerLimitBaselineDropMin` and 26 `stackGapMin` for display limits and
+  forced `\limits` in text style, while TFM keeps the five `big_op_spacing`
+  extension parameters; `make_op` operator centering now reads `axisHeight`
+  (5) from MATH when present, falling back to the symbol parameter. Added
+  mock-MATH limits test (16 in `ot_math.rs`) covering display and forced-text
+  limits, gap/baseline-rise/drop choices, stack padding and TFM conflict
+  values, plus Latin Modern assertions for constants 18-21/26 (existing
+  constant-3 assertion unchanged). Verified: full scoped test suite 308 pass
+  / 0 fail, clippy clean, wasm32 check, `check-layers.py` 0 problems,
+  `xetex-tests.py` 1 pass/3 known failures. Remaining: native stretchy
+  over/under accents, expand/CLI feature/math-font wiring and C1/C2/C3/C7
+  gates keep XETEX-01 open.
+  *Status 2026-12-22 (stretchy accent/radical degree follow-up):* audited
+  `make_accent`/`ot_larger_accent`: horizontal variants plus horizontal MATH
+  assembly already cover stretchy `widehat`/`widetilde` (and script/assembly
+  accents); added a parser-level `\widehat{aaa}` mock-MATH test exercising
+  the extender assembly path. `make_radical` degree layout now reads OpenType
+  constants 53 `radicalKernBeforeDegree`, 54 `radicalKernAfterDegree` and 55
+  `radicalDegreeBottomRaisePercent` when MATH is present, clamping an
+  excessively negative after-kern to index width plus before-kern, raising
+  the index by the configured percent of sign height plus depth adjusted for
+  the sign's depth/shift, with TFM `\root` 6/10 and 5mu/-10mu behavior
+  unchanged. Extended Latin Modern metrics assertions for constants 53-55
+  and added two mock-MATH tests (18 in `ot_math.rs`). Verified: full scoped
+  test suite 310 pass / 0 fail, clippy clean, wasm32 check,
+  `check-layers.py` 0 problems, `xetex-tests.py` 1 pass/3 known failures.
+  Remaining: parser `\overbrace`/`\underbrace` commands and true over/under
+  accents are still unsupported; expand/CLI feature/math-font wiring and
+  C1/C2/C3/C7 gates keep XETEX-01 open.
+  *Status 2026-12-22 (\overbrace/\underbrace follow-up):* added bounded
+  parser/layout support in `prelum-math`: `Nucleus::OverBrace`/`UnderBrace`,
+  parser primaries for `\overbrace{...}`/`\underbrace{...}` as `Class::Op`
+  with `Limits::Always` and mandatory non-empty body, MathML `<mover>`/
+  `<munder>` with stretchy U+23DE/U+23DF, and `make_brace` layout. With a
+  MATH font, `make_brace` resolves U+23DE/U+23DF through `math_glyph` (with
+  direct glyph-id fallback), reuses `ot_larger_accent` horizontal variants
+  and `otf_assembly_box` assemblies, centers the brace over/under the body,
+  and uses accentBaseHeight for the top gap; TFM falls back to
+  `make_over`/`make_under` rules. Scripts use the existing `make_op`/
+  `limit_box` path so `\overbrace{...}^{x}` puts the superscript above and
+  `\underbrace{...}_{x}` puts the subscript below. Existing `\widehat`/
+  `\widetilde` parser accents remain unchanged. Added 3 mock tests (21 in
+  `ot_math.rs`) covering parser shape/body/scripts, stretchy brace assembly
+  over/under with superscript/subscript placement, and TFM rule fallback.
+  Verified: full scoped test suite 313 pass / 0 fail, clippy clean, wasm32
+  check, `check-layers.py` 0 problems, `xetex-tests.py` 1 pass/3 known
+  failures. Remaining: broader true top/bottom accent constructs beyond
+  widehat/widetilde/overbrace/underbrace, expand/CLI math-font wiring and
+  C1/C2/C3/C7 gates keep XETEX-01 open.
+  *Status 2026-12-22 (arrow accents follow-up):* added bounded parser, MathML
+  and layout support for the amsmath arrow accents `\overrightarrow`,
+  `\overleftarrow`, `\overleftrightarrow`, `\underrightarrow`,
+  `\underleftarrow` and `\underleftrightarrow` in `prelum-math`. New
+  `Nucleus::OverArrow`/`UnderArrow` + exported `ArrowAccent` parse as ordinary
+  atoms (non-empty body required, empty `{}` rejected with
+  `MissingArgument`), MathML emits `<mover accent="true">` /
+  `<munder accentunder="true">` with stretchy characters, and shared
+  `make_stretchy_accent` resolves combining-above U+20D7/U+20D6/U+20E1 for
+  over arrows and base U+2192/U+2190/U+2194 for under arrows through
+  `math_glyph` (direct-id fallback), reusing `ot_larger_accent` horizontal
+  variants/assemblies and `otf_assembly_box`; TFM falls back to existing
+  over/under rules. Scripts remain ordinary side scripts. Added 3 mock tests
+  (24 in `ot_math.rs`) covering all six parses, empty-body errors, MathML,
+  stretchy arrow assemblies with superscript/subscript layout, and TFM rule
+  fallback. Verified: full scoped test suite 316 pass / 0 fail, clippy clean,
+  wasm32 check, `check-layers.py` 0 problems, `xetex-tests.py` 1 pass/3 known
+  failures. Remaining: other true top/bottom accent constructs (e.g.
+  `\widecheck`, combining-below arrow codepoints), expand/CLI math-font
+  wiring and C1/C2/C3/C7 gates keep XETEX-01 open.
+  *Status 2026-12-22 (wide accent follow-up):* added bounded wide/combining
+  accent support in `prelum-math`: exported `WideAccentKind` and
+  `Nucleus::WideAccent`, parser commands `\widecheck`, `\widebreve`,
+  `\wideoverbar` (with `\widebar`/`\overbar` aliases), non-empty argument
+  rejection, MathML stretchy `<mover>` output, and shared
+  `make_stretchy_accent` candidate fallback ordering (caron U+030C then
+  U+02C7; breve U+0306 then U+02D8; overbar U+0305 then U+00AF) through
+  `math_glyph`/direct-id, `ot_larger_accent` variants/assemblies, and TFM
+  over-rule fallback. Under-arrow layout now prefers combining-below arrows
+  U+20EF/U+20EE/U+034D with base U+2192/U+2190/U+2194 fallback (MathML keeps
+  the documented base-arrow scalars). Added 4 mock tests (28 in
+  `ot_math.rs`) for wide accent parse/MathML/empty bodies, primary and
+  fallback caron variants with scripts, combining-below underarrow
+  resolution, and TFM widecheck fallback. Verified: full scoped test suite
+  320 pass / 0 fail, clippy clean, wasm32 check, `check-layers.py` 0
+  problems, `xetex-tests.py` 1 pass/3 known failures. Remaining:
+  widehat/widetilde still use legacy glyph mapping, broader arbitrary
+  top/bottom accents, expand/CLI math-font wiring and C1/C2/C3/C7 gates
+  keep XETEX-01 open.
+  *Status 2026-12-22 (widehat/widetilde glyph follow-up):* `make_accent`
+  now resolves `\widehat`/`\widetilde` through
+  `MathChar::wide_accent_candidates` (family 3, 0x62 → U+0302 then U+02C6;
+  family 3, 0x65 → U+0303 then U+02DC) when the accent font has a MATH
+  table (`Metrics::has_math`, or `math_constant(6)` present), filtering
+  glyph 0 and falling back to the legacy accent glyph; `math_accent` is
+  likewise enabled when `has_math()` is true; MathML emits the stretchy
+  Unicode character for widehat/widetilde and `make_stretchy_accent` also
+  filters glyph 0. Added 2 mock tests (30 in `ot_math.rs`). Verified:
+  full scoped test suite 322 pass / 0 fail, clippy clean, wasm32 check,
+  `check-layers.py` 0 problems, `xetex-tests.py` 1 pass/3 known failures.
+  Remaining: broader arbitrary top/bottom accents, expand/CLI math-font
+  wiring and C1/C2/C3/C7 gates keep XETEX-01 open.
+  *Status 2026-12-22 (amsmath cfrac/xarrow/sideset follow-up):* added
+  `FractionAlign` (`Center`/`Left`/`Right`) and `Fraction.align`, a
+  `rebox_aligned` path, parser support for `\cfrac[l|c|r]{num}{den}` with
+  display style and `[l]`/`[c]`/`[r]`/empty alignment (other alignments and
+  missing/unclosed arguments error), MathML `numalign`/`denomalign` attrs,
+  and aligned numerator/denominator layout (center behavior unchanged). Added
+  `Nucleus::XArrow` for `\xrightarrow[below]{above}`/`\xleftarrow` (class
+  `Rel`, optional bracket below label, required above label, empty labels
+  and single-token arguments allowed, missing/unclosed errors, outer scripts
+  preserved), relation arrow base-arrow glyph candidates (`U+2192`/`U+2190`
+  then combining fallback) reusing the stretchy accent variant/assembly
+  helper and `limit_box` script layout, TFM rule-line fallback, and MathML
+  `<mover>`/`<munder>`/`<munderover>` output. Added `Nucleus::SideSet` and
+  parser support for `\sideset{pre}{post}{op}` (class `Op`, braced pre/post
+  lists, base group or single token, empty args allowed), side-by-side
+  pre/base/post layout, MathML `<mmultiscripts>` with `<mprescripts/>` and
+  fallback `<mrow>`, plus apostrophe prime superscripts (`'` -> `\prime`,
+  Unicode `U+2032`) for common `\sideset{}{'}\sum` usage. Added 6 focused
+  tests in `tests/amsmath.rs` and 1 mock-MATH xarrow assembly test (31 in
+  `ot_math.rs`). Verified: `cargo test --release -p prelum-math` 264 pass /
+  0 fail, wasm32 check, clippy `-D warnings` clean, rustfmt check,
+  `check-layers.py` 0 problems. Remaining: expand/CLI math-font wiring,
+  C1/C2/C3/C7 gates and broader math constructs keep XETEX-01 open.
+- [ ] **LUA-01 — LuaLaTeX/TU path must use built-in `prelum-lua`/piccolo.**
+  Add LuaTeX to testfile engine mapping/formats (`--personality luatex
+  --lua`, built with `--features lua`); implement LuaTeX primitive groups
+  (direction, math parameters, hyphenation, token lists, box/page, attributes/
+  resources) and Lua `node`/`token`/`pdf`/`tex` library/callback surface;
+  gate with `tools/luatex-tests.py`, `config-TU` subset, `lua-replay.py`.
+  *Status 2026-12-22:* `prelum-lua` (`--features lua`) now installs the LuaTeX
+  `tex`/`node`/`node.direct`/`token`/`pdf`/`callback` libraries over a public
+  `Host` seam (`Lua::with_host`, `with_roots_and_host`, `install_host`), with
+  pure-Rust node arena, TeX dimension/conversion/RNG arithmetic,
+  `tex.get`/`set` register tables, token objects/scanners, host-backed PDF
+  calls and callback registration/listing; no-host operations fail with
+  deterministic hook errors.  Measured: `cargo test --release -p prelum-lua
+  --features lua` 3 unit + 43 lua + 16 luatex tests passed; wasm default
+  check passed; `tools/check-layers.py` 0 problems; Lua obligations 18/18;
+  `tools/luatex-tests.py` 0 passed/1 known failure.  Follow-up: `os.date`
+  without an explicit timestamp now records/replays an `os.date` machine read
+  (UTC) like `os.time`/`os.clock`, so recording/replay transcripts match;
+  replay entries are consumed in order so repeated reads of the same name
+  replay their recorded sequence (45 lua tests + 16 luatex tests pass,
+  feature clippy clean).  Still
+  open: LuaTeX primitive groups/formats and CLI wiring; `lua-replay.py` skips
+  when release CLI lacks the lua feature, while wasm with `--features lua`
+  hits upstream `getrandom 0.2`.
+  *Status 2026-12-22 (graphdrawing Lua fixes):* Lua graphdrawing now runs
+  through `prelum-lua` after adding `package.config` (Lua's
+  `"/\n;\n?\n!\n-\n"`), `math.atan2(y, x)` (LuaTeX compatibility), and
+  Lua-three-value wrappers for `ipairs`/`pairs` (Piccolo's builtins return
+  two; generic-for in pgf's `LayoutPipeline.decompose` passed a stale
+  register string to `inext` as its integer control).  A 144-block DVI
+  sweep of the `NEEDS (lua)` graphdrawing blocks with `\def\outputmode{0}`
+  and `--lua` gave 143/144 clean runs and no Lua errors (one
+  `main-body/004` nullfont sentinel diagnostic, outside `prelum-lua`).
+  Tests: `cargo test --release -p prelum-lua --features lua` 3 unit + 46
+  lua + 16 luatex pass; clippy clean with and without `lua`;
+  `cargo check --locked --target wasm32-unknown-unknown -p prelum-lua`
+  clean; `python3 tools/check-layers.py` 0 problems.  Remaining:
+  `tools/pgf-vectors.py` still runs `--lua` without `--personality luatex`
+  or a luatex format; building `--personality luatex --lua` still fails on
+  undefined `\attributedef`/`\attributezero` (expand; minimal repro
+  `\attributedef\attributezero=0`) and no-host `tex.hashtokens()`
+  (`ltluatex.lua:135`) / `pdf.getcreationdate()` (`expl3-code.tex`)
+  calling `requires a host hook (none installed)` because CLI uses
+  `Lua::with_roots` instead of installing a `Host`.
+  *Status 2026-12-22 (luatex format, attributes and CLI host):* `prelum-expand`
+  gained LuaTeX's attribute primitives (`\attributedef`, register base and
+  unset initial state, assignment/advance/printing), `\lastnamedcs`,
+  `\pdfvariable` name expansion, and a `LuaHostSnapshot`/`LuaHostChanges` seam
+  carried across `\directlua` (counts/attributes/dimens/skips/pars/codes/
+  catcodes/meanings, deterministic `hashtokens`, and post-chunk writeback);
+  `crates/prelum-expand/tests/lua_host.rs` has 6 tests and `tests/pdf_params.rs`
+  covers pdfTeX's `true` units/configuration parameters.  `prelum-cli`
+  installs `CliLuaHost` over the Lua source instead of a no-host interpreter:
+  `tex.hashtokens()` returns the format's hash names and `pdf.getcreationdate()`
+  returns the deterministic document date; snapshot priming and
+  register/token writeback are wired around every direct chunk.  Building
+  `--personality luatex --lua -ini latex.ltx` now succeeds
+  (16,428,842-byte `latex-luatex.fmt`), and `tools/pgf-vectors.py` builds and
+  selects the LuaTeX format/personality for blocks whose cached verdict is
+  `lua` (`ensure_luatex_format`, `run-fmt`/`--personality luatex --lua`).
+  A `gd-usage-tikz` re-run with the new personality produced 9 passing blocks
+  (003-011 `.ok`, no Lua errors or host-hook diagnostics) before the local
+  600 s shell timeout cut the 13-block chapter short; the remaining blocks
+  were not marked failures.  Verified: `cargo test --release -p prelum-expand`
+  (all targets pass, including new `pdf_params` and `lua_host`),
+  `cargo test --release -p prelum-lua --features lua` (46 lua + 16 luatex),
+  `cargo test --release -p prelum-cli --features lua,pdf --no-fail-fast`
+  (all pass), clippy `-D warnings` on expand/lua, wasm32 checks for
+  expand/lua/input/cli, `tools/check-layers.py` 0, `tools/check-primitives.py`
+  245 known gaps nothing new, `tools/etrip.py` 3833 lines, `tools/trip.py`
+  82 complaints agree (floor raised 72 -> 82).  Remaining: finish the full
+  graphdrawing sweep, `tools/luatex-tests.py` (still known `luaimage.tex`),
+  and the remaining LuaTeX primitive groups/testfile engine mapping.
+- [ ] **GATE-01 — Package/class matrix and log parity.**
+  Extend `corpus/latex2e` (currently 6 docs) to curated matrix: amsmath
+  (first blocker fonts/showoutput), graphics, hyperref, fontspec,
+  unicode-math, babel/polyglossia, microtype, book/report/beamer/memoir;
+  normalized log comparison + structural/pixel compare against pdflatex/
+  xelatex/lualatex.  Gate: new matrix tool command; refs skips visible.
+  *Status 2026-12-21:* Added `corpus/packages/` with 12 tiny deterministic
+  docs (amsmath, graphics, hyperref, fontspec, unicode-math, babel,
+  polyglossia, microtype, book, report, beamer, memoir),
+  `tools/package-matrix.py` (personality selection, kpsewhich package/class
+  dependency resolution, normalized marker/full log compare, SVG-vs-PDF
+  pixel compare, visible skips, JSON report, baseline/record) and 25 unit
+  tests in `tools/tests/test_package_matrix.py`.  Full gate remains open:
+  most matrix cases still fail Prelum package loading/log or pixel parity
+  (e.g. microtype, unicode input/output), no comprehensive
+  `corpus/packages/baseline.txt` has been recorded, and LuaLaTeX/fontspec
+  references fail on this host because `luaotfload` is missing.  Survey
+  `--personality pdftex --compare log`: 7/9 pass (amsmath, beamer, book,
+  graphics, hyperref, memoir, report); `babel` fails on missing language ini
+  lookup and `microtype` fails on undefined control sequence in
+  `microtype.cfg`/size commands.  The existing `latex-corpus` gate and its 6
+  docs are untouched.
+  *Status 2026-12-22:* Full matrix run with `--cli target/release/prelum
+  --personality pdftex,xetex,luatex --no-build-format --jobs 4` (formats
+  v15; `corpus/packages/` now has 13 docs including GATE-03 `protrusion`):
+  log-only `--compare log`: **34 cases, 8 passed, 23 failed, 3 skipped**
+  (pdftex 8/10 pass log: amsmath, babel, beamer, book, graphics, hyperref,
+  memoir, report; microtype panics at
+  `crates/prelum-expand/src/interp.rs:3243:14` "there is always a level";
+  protrusion lacks `\pdfprotrudechars`; all 12 xetex cases fail at startup
+  with undefined `\@@data@glyphtounicode`/`@cmex` in `\everyjob` after the
+  xetex format build emits `Missing \begin{document}`/corrupted NFSS;
+  luatex has 9 startup failures on undefined `\attributedef`/
+  `\attributezero` and 3 visible reference skips because host `lualatex`
+  lacks `luaotfload` for fontspec/polyglossia/unicode-math).  Default
+  `--compare both`: **34 cases, 0 passed, 31 failed, 3 skipped**; the 8
+  log-passing pdftex cases still differ in pixels (amsmath/babel/book/memoir/
+  report first-difference, beamer ink 1456x999 vs 1457x1075, graphics
+  20x41 vs 20x41 pixels, hyperref ink 66x29 vs 80x41).  Comprehensive
+  baseline recorded at `corpus/packages/baseline.txt`: **31 failure ids,
+  3 visible skips excluded**; rerun default exits 0 with 31 known / 0 new
+  / 3 skipped.  Tooling fixes: babel/polyglossia language options now
+  resolve `english.ldf`/`babel-english.tex`/locale dirs through kpsewhich
+  (babel:pdftex log now passes); `--record` is shrink-only (refuses new
+  failures on a non-empty ledger, keeps unrun entries, preserves skips out
+  of the ledger); `first_log_problem` includes context lines; 32
+  package-matrix unit tests (204 tools tests total) pass, `check-layers.py`
+  0 problems.  Checkbox remains open for the engine blockers above and for
+  xetex/luatex format/log parity plus pixel parity.
+  *Status 2026-12-22 (pixel triage):* Same-reader PDF cross-check
+  (`pdftoppm -r 300 -hide-annotations`) shows Prelum and reference PDFs
+  render **identically** (0 differing ink pixels; memoir/hyperref PNGs
+  byte-identical) for amsmath, babel, book, report, memoir and hyperref, so
+  their layout and font outlines are correct; the SVG-vs-PDF failures are
+  reader hinting/quantization, not writer or font geometry.  Single-word
+  pages are almost all antialiased edge: SVG-vs-PDF diff is 17.90-22.52%
+  of the ink box at 300dpi (amsmath 9.63% over its larger ink area), at
+  600dpi 4.61-13.39%, and resvg vs pdftocairo-SVG 2.30-2.70%; the reference
+  PDF glyph paths are quantized to 1/64pt (`1.09375` vs our exact
+  `1.095896`).  `hyperref`'s reference PDF also has a cyan link border
+  annotation (`/Rect [132.772 656.239 151.092 665.15]`, `/Border [0 0 1]`)
+  that poppler paints (ref ink 80x41 vs 66x29); Prelum scene ignores
+  `pdf:annot` and the CLI passes no annotations, while SVG cannot represent
+  PDF annotations.  Non-graphicx article docs have a tight Prelum page
+  (`amsmath`/`report`/`babel` 405.479452x630.635118pt, `book`
+  378.580324x625.018607pt) against reference A4 595.276x841.89pt because
+  Prelum formats leave `\pdfpagewidth`/`\pdfpageheight` at 0pt while the
+  reference site config sets A4; graphicx/memoir/hyperref letter 612x792 and
+  beamer 362.834728x272.126149 match.  Two genuine non-writer causes
+  remained before the fix entry below:
+  `graphics.tex`'s rotated rule is drawn at x=13.22..18.20bp instead of
+  the reference 133.77..138.75bp (y=124.80..134.765bp correct; turn matrix
+  `[0,-1,-1,0,18.201733,134.764622]` vs expected right edge 138.7497bp)
+  because `prelum-scene` `rule_rect` reuses `micro_gs::Interpreter::text_place`'s
+  flip-conjugated matrix for a raw `ps:` rotation special with no
+  `@beginspecial`, negating the page-space rule's c/d term (scene/micro-gs
+  owned; outside allowed writer crates), and `beamer`'s vertical layout
+  differs (`pdftotext` title yMin 28.115 vs 11.101, body 131.538 vs 121.488;
+  x and page size match).  No writer/font fix in the allowed crates is
+  indicated; baseline stays 31 failure ids.
+  *Status 2026-12-22 (rotatebox transform fix):* Fixed the genuine
+  `graphics` mismatch in `crates/micro-gs/src/lib.rs`
+  (`Interpreter::text_place`): a raw page-level `ps:` special such as
+  graphicx's `rotatebox` (`gsave currentpoint currentpoint translate 90 neg
+  rotate neg exch neg exch translate`) has no `@beginspecial` frame, so its
+  CTM already maps y-down coordinates relative to the DVI origin.  The
+  picture branch had subtracted an anchor and flip-conjugated `c`/`d`,
+  placing the rotated rule at x=13.22..18.20bp (turn matrix
+  `[0,-1,-1,0,18.201733,134.764622]`) instead of 133.77..138.75bp and
+  sending rotated text like `\rotatebox{90}{hello}` off-page.  `text_place`
+  now returns the unanchored page-relative point and raw CTM (plus page
+  origin) when no picture frame is open, keeping the anchored/flipped path
+  for `@beginspecial`; `graphics`-equivalent minimal fixture now yields SVG
+  `matrix(0 -1 1 0 133.768358 134.764622)`, matching the reference ink box
+  (residual 41/820 = 5.00% is edge AA on a 20x41 rule, so the known
+  `graphics:pdftex` pixel id remains).  Regression tests:
+  `a_page_level_rotation_places_text_in_page_coordinates` and
+  `a_beginspecial_rotation_keeps_its_anchor` (micro-gs);
+  `rule_success_a_rotatebox_places_its_rule_about_the_cursor` and
+  `rule_success_a_rotatebox_turns_its_text_about_the_cursor`
+  (prelum-scene).  Verified `cargo test --release -p micro-gs -p
+  prelum-scene`, clippy `-D warnings` (all targets, no-deps), wasm32 check
+  (`--locked --target wasm32-unknown-unknown`), and `check-layers.py` (0
+  problems).  Remaining gaps: page-size defaults (`\pdfpagewidth=0` in
+  Prelum formats vs reference A4), `beamer` vertical layout, hyperref link
+  annotations/comparator, reader hinting on tiny text pages, and the
+  xetex/luatex/microtype/protrusion engine blockers; baseline stays 31
+  failure ids.  A bounded package-matrix rerun after the fix hit a
+  concurrent `prelum-expand`/format mismatch (`Extra }` at
+  `\begin{document}`; isolated format build `Missing number`), so the
+  end-to-end graphics geometry was checked through the scene/SVG fixture
+  and existing reference PDF instead.
+  *Status 2026-12-22 (page-size defaults, pdftexconfig primitives, true units):*
+  `tools/package-matrix.py` now builds the pdfTeX format from a generated
+  `pdflatex.ini` wrapper that loads the reference `pdftexconfig.tex` (A4
+  `\pdfpagewidth`/`\pdfpageheight`, origins, PDF 1.7 config) before
+  `latex.ltx`; `\pdfoutput=0` is reset after the config so packages stay on
+  the DVI driver path while Prelum lacks PDF-only primitives.  The wrapper and
+  config are refreshed on content change and included in format staleness;
+  `format_source` has a unit test (33 package-matrix tests).  `prelum-expand`
+  implements the config primitives and TeX `true` units: `eqtb` IntPar
+  `\pdfcompresslevel` 9, `\pdfobjcompresslevel` 0, `\pdfdecimaldigits` 3,
+  `\pdfimageresolution` 72, `\pdfpkresolution` 0, `\pdfmajorversion` 1,
+  `\pdfminorversion` 4 and DimenPar `\pdfhorigin`/`\pdfvorigin` 4,736,286
+  (the `1 true in` value LaTeX's shipout origins expect); `scan_dimen` handles
+  `true` with magnification compensation and `IllegalMagnification`
+  diagnostics (`crates/prelum-expand/tests/pdf_params.rs`, 4 tests).
+  `tools/primitives.baseline` shrank by 13 entries (the LuaTeX attribute/
+  lastnamedcs/pdfvariable additions plus these 9 pdf primitives).  A deferred
+  page-contribution regression exposed by the article gate was fixed:
+  `break_paragraph` now measures the last packed line for `\predisplaysize`
+  before it becomes a page contribution, so the full display skips match
+  TeX (article probe `[PRE=-16383.99998pt]` became the natural width) and
+  `a_latex_document_sets_the_same_page_as_pdflatex` passes.  A4 page size now
+  matches the reference (`amsmath.svg` 595.275590 x 841.889758pt);
+  `--compare log --personality pdftex` remains 8/10 passing (only known
+  microtype panic and protrusion `\pdfprotrudechars` gap), while default
+  pixel mode remains 0/10 passed for the same known failure ids because SVG
+  vs PDF hinting still differs (beamer is now a real 1456x999 vs 1457x1075 ink
+  mismatch rather than a timeout).  Verified: `prelum-expand` tests,
+  `prelum-cli --features lua,pdf` tests, clippy/wasm/check-layers, etrip 3833,
+  trip 82 (floor updated).  Remaining: beamer vertical layout, hyperref link
+  annotations, microtype panic, protrusion/PDF primitives, xetex/luatex
+  format parity, and the known pixel hinting delta.
+- [ ] **GATE-02 — Opt-in LaTeX bundles and remaining reference gates.**
+  `required/firstaid` (39 lvt), `required/latex-lab` (420 lvt, pdftex+luatex),
+  `required/cyrillic`; J2 trip DVI, J7 PDF oracle, J9 LuaTeX corpus, J10 XDV,
+  J11 images, J12 shaping, J13 incremental replay, J14 fuzz.
+  *Status 2026-12-21:* Added `tools/gate02.py`, an 11-entry matrix reusing the
+  existing tools (`bundle:firstaid`, `bundle:latex-lab`, `bundle:cyrillic`,
+  `j2-trip-dvi`, `j7-pdf-oracle`, `j9-luatex-corpus`, `j10-xdv-parity`,
+  `j11-images` visible SKIP, `j12-shaping`, `j13-incremental-replay`,
+  `j14-fuzz`) with `--only`, `--list`, `--json PATH`, `--strict-skips`,
+  `--cli`, `--work`, `--limit`, `--fuzz-seed/count`, `--xdv-mode`,
+  `--renderer`, `--timeout`; opt-in bundle ledgers live under
+  `tools/gate02-baselines/` (none recorded yet).
+  `tools/latex-testfiles.py` gained `--baseline PATH`; `tools/latex-format.py`
+  now runs `cyrillic/cyrlatex.ins` and checks `ot2enc.def`/`t2aenc.def`;
+  `tools/trip.py --dvi` compares two-pass trip DVI command streams;
+  `tools/pdf-oracle.py` wraps SVG/PDF pixel parity; `tools/xdv-parity.py`
+  wraps Prelum-vs-XeTeX XDV rendered parity; `tools/edit-replay.py` resolves
+  relative `--cli`.
+  Real subset `gate02 --only j2-trip-dvi,j7-pdf-oracle,j9-luatex-corpus,
+  j11-images,j13-incremental-replay,j14-fuzz --cli target/release/prelum`:
+  3 pass (luatex-tests 0 pass/1 known; edit-replay warm+check-final PASS;
+  fuzz seed 3/2 PASS 0/2), 1 visible SKIP (j11 images: pdftex image fixtures
+  absent, PDF-05 open), 2 FAIL (trip DVI differs at command 1: 802 vs 992
+  commands; SVG/PDF differ 197/173056 px = 0.11384%, largest 159/255).
+  `xdv-parity --mode rules` PASS 0/12772 px; `--mode text` FAIL ink boxes
+  399 vs 391; `trip.py` complaint frontier still 72/197.
+  Bundle listing works (firstaid build+config-TU 66 cases; latex-lab build 19,
+  pdftex configs 337; cyrillic 2) but full opt-in runs were not executed
+  because cached formats are stale (version 13/14 vs engine 15) and a rebuild
+  timed out; `latex-testfiles` still lacks `luatex` engine mapping (J9 /
+  latex-lab luatex configs pending), opt-in baselines are unrecorded, J12
+  shaping was not run (needs a format build; luaotfload absent), and J11 has
+  no image corpus gate.  All 147 tools unit tests pass (27 new), `py_compile`
+  and `check-layers.py` are clean.  Gate remains open.
+  *Status 2026-12-21 (follow-up):* `tools/latex-testfiles.py` now maps
+  `luatex` -> `--personality luatex --lua` (format stem
+  `latex-luatex.fmt`, header byte 2), passes `--lua` to both format builds
+  and case runs, probes the CLI for the `lua` feature with a visible SKIP,
+  and exposes `--luatex` for mixed-engine configs (LuaTeX-only configs run
+  by default).  Also added recursive kpsewhich dependency resolution and
+  reference input dirs (`pdfmanagement`, `tagpdf`, `graphics-def`, `mwe`).
+  `--list` smoke: config-OR-luatex 13 cases, latex-lab build 19 (38 with
+  `--luatex`), firstaid config-TU 2 (4 with `--luatex`); one real
+  config-OR-luatex case built a 16.4 MB `latex-luatex.fmt` and ran (failed
+  with undefined `\attributedef`/no START-TEST-LOG marker, remaining gap).
+  `tools/lua-replay.py` resolves relative `--cli` and prints a visible SKIP
+  when the CLI lacks `--features lua`; `tools/gate02.py` probes the same
+  feature for `j9-luatex-corpus`/new `j9-lua-replay` and gained
+  `--no-build-format`.  Recorded opt-in ledgers with the release CLI and
+  cached v15 formats (`--no-build-format`): firstaid -> 2 passed/64 known
+  failures (66 cases ran; `tools/gate02-baselines/firstaid.baseline`);
+  cyrillic -> 1 passed/1 known failure (2 cases ran; xetex missing
+  `wnr10.tfm`; `cyrillic.baseline`).  latex-lab full 337-case run timed out
+  at 320s and was left unrecorded (build config 19/19 failed); shaping
+  baseline still unrecorded.  `gate02 --only bundle:firstaid,bundle:cyrillic
+  --no-build-format` => 2 PASS; `--only j9-luatex-corpus,j9-lua-replay`
+  => 2 PASS with the lua-enabled release CLI; the debug CLI lacks lua and
+  produces visible SKIP.  All 157 tools tests pass, `py_compile` clean,
+  `check-layers.py` 0 problems.  Follow-up XDV fix: after `prelum-dvi`
+  started writing classic `fnt_def`/`set_char` for TFM fonts in XDV,
+  `gate02 --only j10-xdv-parity` now PASSes with 0/11284 text pixels
+  differing (previously ink boxes 399 vs 391); combined
+  `--only j10-xdv-parity,j13-incremental-replay,j14-fuzz` => 3 passed/0
+  failed (j14 0 of 2 documents differ).  Gate remains open for J2/J7/J11/J12
+  and latex-lab/shaping baselines.
+  *Status 2026-12-21 (J7/latex-lab follow-up):* With the 02:31 pdf-enabled
+  release CLI, `gate02 --only j7-pdf-oracle --cli target/release/prelum`
+  still failed at the same **197/173056 pixels (0.11384%, largest 159/255)**;
+  SVG/PDF ink boxes are identical `(300,300,415,403)`, and the tolerance
+  (0.05% / 8-of-255) was not weakened.  The same oracle with `mupdf` passes
+  (41/173056 = 0.02369%, largest 14/255) while `torcular` fails
+  (427/173056 = 0.24674%, largest 255/255).  The release CLI was rebuilt by
+  another agent at 02:55 without the `pdf` feature, so `gate02 --only
+  j7-pdf-oracle` now reports a visible SKIP
+  (`-T pdf needs a build with the pdf feature`).
+  Bounded latex-lab: `gate02 --only bundle:latex-lab --no-build-format
+  --limit 5 --cli target/release/prelum` completes honestly with 1 passed/4
+  known failures; the bounded ledger `tools/gate02-baselines/latex-lab.baseline`
+  records those 4 IDs (comment marks it as the first 5 build cases only).
+  First failure is transcript normalization:
+  `(documentmetadata-support.ltx (pdfmanagement-init.sty` vs
+  `(documentmetadata-support.ltx (../pdfmanagement-init.sty`; with a 15s
+  per-run timeout `documentmetadata-latest` times out at run 2.  The full
+  latex-lab build config (19 cases, 15s/jobs 8) ran to completion with 19
+  failures (several run timeouts); the full 337-case run remains unrecorded.
+  Fixed relative `--cli` resolution in `tools/latex-testfiles.py` and added a
+  unit test.  Also re-confirmed `j10-xdv-parity` passes both text (0/11284
+  pixels) and rules (0/12772 pixels).  All 185 tools tests pass, `py_compile`
+  clean, `check-layers.py` 0 problems.  Remaining: J2 trip DVI, J7
+  poppler/torcular diff (and pdf feature in release builds), J11 images,
+  J12 shaping baseline, full latex-lab/shaping ledgers.  Gate remains open.
+  *Status 2026-12-21 (J12 shaping baseline):* Surveyed shaping fixtures:
+  wired `corpus/packages/{fontspec,unicode-math,polyglossia}.tex`; reference
+  samples exist at `refs/engines/retex/samples/m6/{fontspec-features,
+  polyglossia,babel-languages,complex-scripts,bidi}.tex`,
+  `refs/engines/retex/samples/m3/unicode-math.tex`,
+  `refs/engines/retex/web/seeds/fontspec.tex`, and Tectonic OTF assets
+  (`tests/assets/{lmroman12-regular,Inconsolatazi4-Regular}.otf`,
+  `tests/tex-outputs/otf_{basic,ot_shaper}.tex`) but are not wired because
+  they need external fonts/OTF setup.  Ran the full 6-case J12 matrix
+  (`gate02 --only j12-shaping --no-build-format --cli target/release/prelum`,
+  cached v15 `target/package-matrix` formats): 0 passed, 3 xetex failures
+  (`fontspec:xetex`, `polyglossia:xetex`, `unicode-math:xetex`; Prelum exit 1
+  `! Undefined control sequence`), 3 luatex SKIPs (reference lualatex cannot
+  load `lmroman10-regular` metrics/luaotfload on this host).  Recorded
+  `tools/gate02-baselines/shaping.baseline` (3 entries with provenance
+  comment) from that completed run; re-running gate02 now reports PASS with
+  `6 cases, 0 passed, 3 failed (3 known, 0 new), 3 skipped` and visible SKIPs
+  in JSON.  Relevant tests (`test_gate02.py`, `test_package_matrix.py`,
+  `test_latex_testfiles.py`) 67 pass; `py_compile` clean; `check-layers.py`
+  0 problems.  Full tools discovery currently has 2 unrelated failures in
+  `tools/tests/test_sizes.py` owned by the active PERF-05 agent.  Remaining:
+  engine shaping errors for xetex docs, luatex reference host metrics,
+  unwired refs samples, plus J2/J7/J11.  Gate remains open.
+  *Status 2026-12-21 (J7 aligned fixture):* The 100pt fixture had fractional
+  pixel edges (`100pt = 99.6264bp`, `5pt = 4.9813bp`, etc.) and a 72bp page
+  offset; SVG/PDF geometry matched, and the differences were 1px antialias
+  edge sampling (poppler 197/173056 px = 0.11384%, largest 159/255; torcular
+  427/173056 = 0.24674%; mupdf 41/173056 = 0.02369%).  Replaced the fixture
+  with a pixel-aligned one: `\hoffset=-1in \voffset=-1in`, page 600bp x 600bp
+  = 2500x2500 px at 300dpi, all edges multiples of 150bp (exact TeX sp and
+  625 px); it paints a 600x300bp hrule and 150x300bp / 300x300bp vrules,
+  exercising page flip, hrule/vrule and distinct widths (coordinates 0, 150,
+  300, 600 also scale exactly in float32; 450bp was avoided because it maps
+  to 1874.9999 px).  Tolerance remains 0.05% / 8-of-255 and SKIP semantics are
+  unchanged.  `gate02 --only j7-pdf-oracle --cli target/release/prelum
+  --renderer {poppler,mupdf,torcular}` now PASSes all three renderers with
+  **0 of 6,250,000 pixels differing (0.00000%, largest 0/255)**.  Updated
+  `tools/tests/test_pdf_oracle.py`; full tools tests **215 OK**, `py_compile`
+  clean, `check-layers.py` 0 problems.  Remaining: fractional-edge fixtures
+  still show rasteriser edge-sampling differences, and J2 trip DVI, J11
+  images, J12 shaping and full latex-lab remain open.
+  *Status 2026-12-21 (J2 trip DVI triage):* `tools/trip.py --dvi --cli
+  target/release/prelum` fails first at the DVI preamble:
+  `preamble magnification differs: ours 1000, pdftex 2000` (trip sets
+  `\mag 2000`).  Before the new check, the first command divergence was
+  `down4 129236992` (1972pt) vs pdftex `129105920` (1970pt), exactly the
+  missing `\voffset=-2pt`; a minimal `\hoffset=3pt \voffset=-2pt` fixture
+  likewise showed Prelum omitting both offsets (pdftex emits `right3 196608`
+  and `down3 196608`; Prelum only `down3 327680`).  Root cause in
+  `prelum-dvi`: `MAG` was hardcoded to 1000 in preamble/postamble and
+  `Writer::page` ignored `\hoffset`/`\voffset` despite its `cur_v :=
+  height(p)+v_offset` comment; `prelum-cli` also calls the old writer without
+  eqtb parameters (not edited per scope).  Added the additive
+  `DviParameters { mag, h_offset, v_offset }` plus
+  `write_as_with_parameters` / `write_as_with_problems_and_parameters` in
+  `crates/prelum-dvi` (defaults preserve old behavior) and test
+  `rule_success_parameters_set_mag_and_page_offsets`; `cargo test -p
+  prelum-dvi` passes (55 + 15 tests).  `trip.py` now compares preamble
+  magnification explicitly (`dvi_magnification` + test), so the gate reports
+  the mag mismatch before the command stream.  Remaining after DVI
+  offset/mag wiring: engine-level page-builder/error-recovery differences —
+  page -5000 box is ours `\hbox(267.7+0.0)x45.0` vs pdftex
+  `\hbox(810.4+0.0)x45.0` (insertion/`\everypar` split material), page count
+  ours 9 vs pdftex 16, first page lacks `\openout` whatsit nodes, DVI fonts
+  differ (ours 3 fonts vs pdftex 4), and trip.log is 3452 vs 7290 lines.
+  Default `trip.py` frontier still passes 72/197.  Follow-up wired the CLI call
+  to `write_as_with_problems_and_parameters` with eqtb `Mag`/`HOffset`/`VOffset`;
+  the preamble mag mismatch and command 1 `down4` offset difference are gone,
+  and the first trip-DVI command divergence moved to command 11
+  (`down4 80524088` vs `116090475`, insertion/error-recovery owned by expand).
+  Full tools tests 220 OK, `py_compile` clean, `check-layers.py` 0 problems.
+  Gate remains open.
+  *Status 2026-12-22 (J11 image corpus gate):* Added bounded
+  `tools/image-corpus.py` with 9 cases.  Reference pdfTeX fixtures
+  (`pdftex:jpgcopy`, `pdftex:pdfimage`, `pdftex:pdfobjfile`,
+  `pdftex:pdfreuse`) are located under
+  `refs/engines/texlive-source/texk/web2c/pdftexdir/tests` with assets under
+  `.../web2c/tests` (local `tools/fixtures/web2c-tests` fallback), copied into
+  per-case work dirs, run with `--input-dir`/`--font-dir`, and checked with
+  the reference `.test` semantics: JPEG bytes in the PDF (`jpgcopy`), PDF
+  file objects (`pdfobjfile`, with its binary assets synthesized as the
+  `.test` does), `same`/`copies` PDF equality (`pdfreuse`, whose input PDFs
+  are generated by reference pdftex or visibly skipped when pdftex is
+  absent), and a written PDF (`pdfimage`).  Direct probes: `special:psfile-eps`
+  PASSes with a deterministic valid 2x2 PNG wrapped in Photoshop-style EPS
+  ASCII85 — DVI keeps the `psfile=` special, PDF contains `/Subtype/Image`,
+  and SVG `--outlines` contains `<image>`; `special:xdv-image` PASSes with
+  `\special{pdf:image ...}` under `--personality xetex -T xdv`, converted by
+  `xdvipdfmx` to an image XObject (`pdf:epdf` with the reference `B.pdf` also
+  converts to a Form XObject manually).  Recorded known failures: all four
+  pdfTeX fixtures fail on missing primitives (`\pdfximage`,
+  `\pdfrefximage`, `\pdflastximage`, `\pdfcompresslevel`, `\pdfobj`,
+  `\pdfpageresources`, ...); `special:psfile-raw` emits no image for raw
+  PNG/JPEG (`micro_gs::eps_raster` accepts only a `%!PS` EPS wrapper);
+  `special:epsfile-eps` emits no image (top-level parser recognizes only
+  `psfile=`); `special:xetex-picfile` fails with `! \XeTeXpicfile is not
+  implemented yet` (`\XeTeXpdffile` likewise; `\pdfximage` is undefined under
+  xetex).  Default text `-T svg` drops `Op::Image`
+  (`crates/prelum-svg/src/lib.rs:801`), while `--outlines` writes it.
+  `tools/gate02-baselines/images.baseline` records 2 passed / 7 known failures
+  with provenance; `--record` uses the shared shrink-only `texref.judge` rule,
+  and missing host fixtures/`xdvipdfmx`/CLI `pdf` feature are visible SKIPs,
+  never hiding a Prelum failure.  Wired `j11-images` in `tools/gate02.py`;
+  `python3 tools/gate02.py --only j11-images --cli target/release/prelum`
+  PASSes (`2 passed, 7 known failures`).  Added 15 tests in
+  `tools/tests/test_image_corpus.py` and updated `test_gate02.py` (27 targeted
+  tests OK); `py_compile` clean; `check-layers.py` 0 problems.  Remaining:
+  PDF-05 image/PDF primitives, raw PNG/JPEG `psfile` and `epsfile=` handling,
+  XeTeX native image primitives/XDV image opcode, default SVG text-mode image
+  omission, and the bounded corpus (4 reference fixtures + 5 probes; pdfreuse
+  `rewrite`/shell-escape mode and pixel-level image comparison are not yet
+  exercised).  Follow-up: default text-mode `-T svg` now emits `Op::Image` as
+  `<image>` with data URI and adds the xlink namespace when the page has an
+  image (new test; SVG suites pass, clippy/wasm clean).
+  *Status 2026-12-22 (J11 direct image follow-up):* `micro-gs` now parses
+  direct PNG/JPEG `psfile=`/`epsfile=` files and `prelum-scene` recognizes
+  top-level `epsfile=` case-insensitively; 12 focused micro-gs/scene tests
+  added and all release tests/clippy/wasm32/check-layers pass.  The tools
+  gate and `images.baseline` were not edited in this scope; rebuilding the
+  CLI and re-recording should clear `special:psfile-raw` and
+  `special:epsfile-eps` from the known-failure ledger (see PDF-05 status).
+  *Status 2026-12-22 (J11 bounded PDF psfile/epsfile follow-up):* `micro-gs`
+  now also places direct `%PDF-` files as `Op::Image` with raw bytes, mime
+  `application/pdf`, `interpolate=false`, page-1 MediaBox/CropBox dimensions
+  (or 72x72bp fallback), and existing box/`rwi`/`rhi`/CTM geometry; malformed,
+  encrypted, and no-page PDFs are rejected without panicking.  `prelum-scene`
+  routes top-level `psfile=`/`EPSFILE=` and its codec accepts
+  `application/pdf`; 12 focused micro-gs/scene PDF tests were added and
+  release tests/clippy/wasm32/check-layers pass (see PDF-05 status).  TeX
+  primitives (`\XeTeXpdffile`/`\XeTeXpicfile`, pdfTeX `\pdfximage`) and XDV
+  page selection remain open; the tools gate/baseline were again not edited.
+  *Status 2026-12-22 (J11 PDF probe and baseline re-record):*
+  `tools/image-corpus.py` now has 10 cases including `special:psfile-pdf`
+  (generated 12x8bp PDF: DVI special preserved, PDF `/Subtype /Form`,
+  SVG `--outlines` application/pdf data-URI `<image>`).  Re-run with
+  `target/release/prelum`: `5 passed, 5 known failures` (passing
+  `special:psfile-eps`, `special:psfile-raw`, `special:psfile-pdf`,
+  `special:epsfile-eps`, `special:xdv-image`; known failures 4 pdfTeX
+  primitive fixtures + `special:xetex-picfile`).  Shrink-only `--record`
+  left the 5-entry `images.baseline` entries unchanged and corrected the
+  provenance comment to 10 cases / 5 passed / 5 known.
+  `python3 tools/gate02.py --only j11-images --cli target/release/prelum`
+  -> `PASS j11-images ok image-corpus: 5 passed, 5 known failures`
+  (`1 passed, 0 skipped, 0 failed`).  31 targeted tests in
+  `test_image_corpus.py`/`test_gate02.py` OK, `py_compile` clean,
+  `check-layers.py` 0 problems.  Remaining: pdfTeX image/PDF primitives and
+  XeTeX picfile/pdffile native path; J11 gate remains open.
+- [ ] **GATE-03 — Microtype hooks/protrusion (A7) and package PDF features.**
+  Protrusion/expansion behaviour, margin kern primitives, PDF microtype
+  primitives after PDF writer; microtype matrix docs + pixel compare.
+  *Status 2026-12-21:* Added `corpus/packages/protrusion.tex` (tiny
+  pdfTeX-only `\pdfprotrudechars`/`\lpcode`/`\rpcode` +
+  `\leftmarginkern`/`\rightmarginkern` marker document; reference pdftex
+  emits `lk=-1.0pt|rk=0.0pt`) and `tools/gate03.py` for the focused
+  microtype/protrusion/PDF-package matrix (`--group microtype|pdf|all`,
+  `--file`, `--personality`, `--compare log|pixels|both`, optional `--dvi`
+  DVI-vs-SVG through `tools/svg-dvi.py`, JSON summary, visible skips,
+  baseline/record under `tools/gate03-baselines/`).  Failures now keep
+  `panic`, `first_error` (with log context), `stderr_detail` and
+  `reference_markers`; `tools/package-matrix.py` also surfaces the Rust
+  panic line/message instead of the trailing `RUST_BACKTRACE` note and
+  resolves relative `--cli` before changing cwd.  Survey at `--group
+  microtype --no-build-format --cli target/release/prelum`: 4 cases, 0
+  passed, 4 failed, 0 skipped.  `microtype:pdftex` exits 101 with no log:
+  `panicked at crates/prelum-expand/src/interp.rs:3243:14: there is always a
+  level` (push_node from the non-immediate `\write` in `\clearpage`'s
+  `\@@write\m@ne{}`; a microtype-loaded run also panics on any later
+  non-immediate write after `\newpage`).  Capturing the load log before
+  shipout (`\@@end` probe) shows the first Prelum error is `! Undefined
+  control sequence: \pdfmatch` at `microtype.cfg` l.75 (from
+  `microtype-pdftex.def`'s `\MT@ifint`/`\MT@ifdimen`; 122 diagnostics incl.
+  `\MT@get@size@`), then at `\begin{document}` `\pdfprotrudechars` is
+  undefined via `\MT@setup@protrusion`; with `\pdfoutput=1` (reference
+  PDF mode; Prelum default `\pdfoutput=0` reports DVI) `\pdfadjustspacing`
+  fails via `\MT@setup@expansion`.  Probe-measured missing microtype
+  primitives: `pdfmatch`, `pdfprotrudechars`, `pdfadjustspacing`,
+  `pdffontexpand`, `pdfcopyfont`, `pdfnoligatures`, `pdffontsize`,
+  `pdfprependkern`, `pdfappendkern`, `pdfadjustinterwordglue`; present but
+  inert: `lpcode`/`rpcode`/`efcode` etc. storage only and
+  `\leftmarginkern`/`\rightmarginkern` always 0pt (no protrusion).
+  `protrusion:pdftex` exits 1 at l.6 `! Undefined control sequence:
+  \pdfprotrudechars`; reference markers `lp=100|rp=100`,
+  `lk=-1.0pt|rk=0.0pt`, `wd=20.0pt`.  `microtype:xetex`/`luatex` reference
+  xelatex/lualatex succeed, but Prelum exits 1 in format `<everyjob>` at
+  missing `\@@data@glyphtounicode` / `\attributedef` (format/everyjob
+  blockers).  `refs/` and pdftex/xelatex/lualatex plus pdftoppm/resvg/dvitype
+  are available; `gate03 --group pdf --personality pdftex --compare log
+  --dvi` passes graphics/hyperref (log + DVI/SVG), while default SVG-vs-PDF
+  pixels still fail graphics/hyperref (visible).  `python3 -m unittest
+  discover -s tools/tests -p 'test_*.py'` 183 pass (13 new gate03 + 2 new
+  package-matrix); `py_compile` clean; `tools/check-layers.py` 0 problems;
+  baseline not recorded so the four microtype failures stay visible.  Still
+  open: engine primitives above, real protrusion/expansion + margin kern
+  insertion and margin-kern width reporting, `\pdfoutput` PDF-mode default,
+  shipout/output level-stack panic, xetex/luatex format `<everyjob>` data,
+  and recording the microtype baseline once the engine moves.
+
+## Parallel workstreams (see `PLAN.md` for ownership matrix)
+
+Subagents may proceed in parallel only inside disjoint scopes:
+
+- **W1 Harness/tools:** P0-H1/H2/H3, GATE-01/02, baselines; no engine edits.
+- **W2 Word/ligature/typography:** P0-W1a/b, LATEX-05 paragraph residues;
+  `prelum-font-tfm`, `prelum-box`, `prelum-par`, `prelum-hyphen`.
+- **W3 Expansion/interpreter:** LATEX-01/02/03/04/06; `prelum-expand`,
+  `prelum-format`; serialize edits to shared `eqtb.rs`/`interp.rs`.
+- **W4 Math/fonts/XeTeX:** XETEX-01, math/font caches; `prelum-math`,
+  `prelum-font-otf`, `prelum-shape`, `prelum-woff2`.
+- **W5 PDF/output/images:** PDF-01..05; new `prelum-pdf`, `prelum-scene`
+  link op, writers, image paths, PDF primitives in coordination with W3.
+- **W6 LuaTeX/built-in Lua:** LUA-01; `prelum-lua`, `vendor/piccolo`,
+  Lua hooks/primitives, `--features lua`/`--personality luatex --lua`.
+- **W7 Performance/incremental:** PERF-01..12, INC-01..08; profiling tools,
+  cache/session crates, scene diff/patch; coordinate shared engine hooks
+  with W3/W4.
+- **W8 Integration/verification:** ledger/lock bless review, gates,
+  conflict resolution; shared files and baselines owned here.
+
 ## Critical path
 
 The order the open work can actually move in, derived from the two decisions

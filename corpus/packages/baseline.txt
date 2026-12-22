@@ -1,0 +1,35 @@
+# Known failures for package-matrix.
+# One case id per line; blank lines and lines starting with # are ignored.
+# The gate fails on a failure not listed here and reports entries that now
+# pass so they are removed in the same change: this ledger may only shrink.
+amsmath:luatex
+amsmath:pdftex
+amsmath:xetex
+babel:luatex
+babel:pdftex
+babel:xetex
+beamer:luatex
+beamer:pdftex
+beamer:xetex
+book:luatex
+book:pdftex
+book:xetex
+fontspec:xetex
+graphics:luatex
+graphics:pdftex
+graphics:xetex
+hyperref:luatex
+hyperref:pdftex
+hyperref:xetex
+memoir:luatex
+memoir:pdftex
+memoir:xetex
+microtype:luatex
+microtype:pdftex
+microtype:xetex
+polyglossia:xetex
+protrusion:pdftex
+report:luatex
+report:pdftex
+report:xetex
+unicode-math:xetex

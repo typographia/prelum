@@ -26,6 +26,7 @@ import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+LUA_FEATURE_MESSAGE = "needs a build with the `lua` feature"
 
 DOCUMENT = r"""\directlua{tex.sprint("\\message{CLOCK[", os.clock(), "]}")}
 \directlua{tex.sprint("\\message{TIME[", os.time(), "]}")}
@@ -37,7 +38,7 @@ DOCUMENT = r"""\directlua{tex.sprint("\\message{CLOCK[", os.clock(), "]}")}
 
 def cli(given: str | None) -> pathlib.Path:
     if given:
-        return pathlib.Path(given)
+        return pathlib.Path(given).resolve()
     exe = ROOT / "target" / "debug" / ("prelum.exe" if sys.platform == "win32" else "prelum")
     # Build every time: an existing binary may have been built without the
     # `lua` feature by another gate's `cargo build`, and a run that silently
@@ -49,6 +50,18 @@ def cli(given: str | None) -> pathlib.Path:
         capture_output=True,
     )
     return exe
+
+
+def missing_lua_reason(output: str, binary: pathlib.Path) -> str | None:
+    """Why the CLI cannot run `--lua`, or None when it has the feature."""
+    if LUA_FEATURE_MESSAGE in output:
+        return (
+            f"Prelum CLI at {binary} lacks the `lua` feature "
+            "(cargo build -p prelum-cli --features lua)"
+        )
+    if "unknown option" in output.lower() or "unrecognized" in output.lower():
+        return f"Prelum CLI at {binary} does not accept `--lua`: {output.strip()[:120]}"
+    return None
 
 
 def main() -> int:
@@ -68,7 +81,7 @@ def main() -> int:
 
     problems = []
 
-    def run(job: str, extra: list[str], environment: str) -> tuple[int, bytes, bytes]:
+    def run(job: str, extra: list[str], environment: str) -> tuple[int, bytes, bytes, str]:
         previous = os.environ.get("PRELUML_REPLAY_PROBE")
         os.environ["PRELUML_REPLAY_PROBE"] = environment
         try:
@@ -93,9 +106,15 @@ def main() -> int:
                 os.environ["PRELUML_REPLAY_PROBE"] = previous
         log = (work / f"{job}.log").read_bytes() if (work / f"{job}.log").exists() else b""
         svg = (work / f"{job}.svg").read_bytes() if (work / f"{job}.svg").exists() else b""
-        return done.returncode, log, svg
+        return done.returncode, log, svg, done.stdout + done.stderr
 
-    recorded_code, recorded_log, recorded_svg = run("recorded", [], "recorded-value")
+    recorded_code, recorded_log, recorded_svg, recorded_output = run(
+        "recorded", [], "recorded-value"
+    )
+    lua_reason = missing_lua_reason(recorded_output, binary)
+    if lua_reason is not None:
+        print(f"SKIP {lua_reason}")
+        return 0
     if recorded_code != 0:
         problems.append(f"the recording run failed with exit {recorded_code}")
     if b"LUA READ os.getenv:PRELUML_REPLAY_PROBE=recorded-value" not in recorded_log:
@@ -103,7 +122,7 @@ def main() -> int:
     if b"LUA READ os.clock=" not in recorded_log:
         problems.append("the recording run did not record the clock read")
 
-    replay_code, replay_log, replay_svg = run(
+    replay_code, replay_log, replay_svg, _ = run(
         "replay",
         ["--lua-replay", str(work / "recorded.log")],
         "different-value",

@@ -1,0 +1,5 @@
+# Known failures for latex-testfiles.
+# One case id per line; blank lines and lines starting with # are ignored.
+# The gate fails on a failure not listed here and reports entries that now
+# pass so they are removed in the same change: this ledger may only shrink.
+cyrillic:build:tlb2888:xetex

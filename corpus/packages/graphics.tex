@@ -1,0 +1,11 @@
+% GATE-01 matrix: graphics/graphicx package (tiny, deterministic).
+\documentclass{article}
+\usepackage{graphicx}
+\pagestyle{empty}
+\begin{document}
+\setbox0=\hbox{\rotatebox{90}{\rule{10pt}{5pt}}}
+\typeout{MATRIX-OUTPUT-BEGIN}
+\typeout{graphics|wd=\the\wd0|ht=\the\ht0|dp=\the\dp0}
+\typeout{MATRIX-OUTPUT-END}
+\noindent\box0\par
+\end{document}

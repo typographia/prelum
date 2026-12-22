@@ -1,0 +1,10 @@
+% GATE-01 matrix: report class (tiny, deterministic).
+\documentclass{report}
+\pagestyle{empty}
+\begin{document}
+\setbox0=\hbox{report}
+\typeout{MATRIX-OUTPUT-BEGIN}
+\typeout{report|wd=\the\wd0|ht=\the\ht0|dp=\the\dp0}
+\typeout{MATRIX-OUTPUT-END}
+\noindent\box0\par
+\end{document}

@@ -15,6 +15,12 @@ The default run covers the `base` bundle configs and the `required` bundle
 bundles (`required/latex-lab`, `required/firstaid`, ...) and `--config` selects
 a config of the chosen bundle(s).
 
+Engines map to Prelum personalities: `pdftex`/`etex` -> `pdftex`, `xetex` ->
+`xetex`, and `luatex` -> `--personality luatex --lua`.  LuaTeX cases are
+opt-in in mixed-engine configs via `--luatex`; a config that requests only
+LuaTeX runs it by default.  A LuaTeX format/run needs a CLI built with
+`--features lua`; a CLI without that feature is a visible SKIP.
+
 Test failures are recorded in `tools/latex-testfiles.baseline`, which may only
 shrink (see `tools/texref.py` for the ledger policy).  The suite needs a real
 TFM tree and the generated LaTeX base files; when either is missing the gate
@@ -25,6 +31,7 @@ Usage:
                              [--font-dir DIR] [--bundle NAME ...]
                              [--config NAME ...] [--file NAME ...]
                              [--limit N] [--jobs N] [--list] [--record]
+                             [--baseline PATH] [--luatex]
                              [--timeout SECONDS] [--no-build-format]
 """
 
@@ -38,6 +45,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
@@ -51,7 +59,16 @@ TEX_SRC = LATEX / "texmf/tex"
 SUPPORT = LATEX / "support"
 BASELINE = ROOT / "tools" / "latex-testfiles.baseline"
 
-ENGINE_PERSONALITY = {"pdftex": "pdftex", "xetex": "xetex", "etex": "pdftex"}
+ENGINE_PERSONALITY = {
+    "pdftex": "pdftex",
+    "xetex": "xetex",
+    "etex": "pdftex",
+    "luatex": "luatex",
+}
+FORMAT_STEMS = {"pdftex": "latex", "xetex": "latex-xetex", "luatex": "latex-luatex"}
+LUA_FEATURE_MESSAGE = "needs a build with the `lua` feature"
+FORMAT_MAGIC = b"PRELUMFMT"
+PERSONALITY_BYTES = {0: "pdftex", 1: "xetex", 2: "luatex"}
 DEFAULT_CONFIGS = [
     "build",
     "config-1run",
@@ -93,34 +110,8 @@ LUA_DEFAULTS = {
     "checksearch": False,
     "checkdeps": [],
 }
-REQUIRED_FONTS = {
-    "cmr10",
-    "cmmi10",
-    "cmsy10",
-    "cmex10",
-    "line10",
-    "lcircle10",
-    "cmtt10",
-    "cmss10",
-    "cmbx10",
-    "cmti10",
-    "cmsl10",
-    "cmcsc10",
-    "cmmib10",
-    "cmbsy10",
-    "ecrm1000",
-    "ecbx1000",
-    "ecti1000",
-    "ecsl1000",
-    "ectt1000",
-    "ecss1000",
-    "ecsx1000",
-    "ecsi1000",
-    "msam10",
-    "msbm10",
-    "eufm10",
-    "eusm10",
-}
+# Standard TeX Live TFM roots for generic font discovery (see texref.py).
+TFM_ROOTS = texref.TFM_ROOTS
 
 
 class ConfigError(Exception):
@@ -327,12 +318,21 @@ def resolve_bundle(name: str) -> tuple[pathlib.Path, str]:
 
 
 def discover_cases(
-    base_dir: pathlib.Path, config: str, label: str = "base"
+    base_dir: pathlib.Path,
+    config: str,
+    label: str = "base",
+    include_luatex: bool = False,
 ) -> tuple[dict, pathlib.Path, pathlib.Path, list, list]:
     settings = load_config(base_dir, config)
     testdir, support = config_paths(base_dir, settings)
-    engines = [e for e in settings["checkengines"] if e in ENGINE_PERSONALITY]
+    mapped = [e for e in settings["checkengines"] if e in ENGINE_PERSONALITY]
     skipped_engines = [e for e in settings["checkengines"] if e not in ENGINE_PERSONALITY]
+    # LuaTeX is opt-in for mixed-engine configs so the default pdftex/xetex
+    # ledger is unchanged; a LuaTeX-only config runs it without a flag.
+    if "luatex" in mapped and not include_luatex and mapped != ["luatex"]:
+        mapped = [e for e in mapped if e != "luatex"]
+        skipped_engines.append("luatex")
+    engines = mapped
     stems = sorted(path.stem for path in testdir.glob("*.lvt")) if testdir.is_dir() else []
     cases = []
     for stem in stems:
@@ -381,10 +381,17 @@ def referenced_files(text: str) -> list[str]:
     return names
 
 
-def resolve_via_kpsewhich(names, kpse: str) -> dict[str, pathlib.Path | None]:
+def resolve_via_kpsewhich(
+    names,
+    kpse: str,
+    cache: dict | None = None,
+) -> dict[str, pathlib.Path | None]:
     """Where each referenced file lives, or None when kpathsea cannot find it."""
     found = {}
     for name in sorted(set(names)):
+        if cache is not None and name in cache:
+            found[name] = cache[name]
+            continue
         try:
             done = subprocess.run(
                 [kpse, name],
@@ -395,33 +402,61 @@ def resolve_via_kpsewhich(names, kpse: str) -> dict[str, pathlib.Path | None]:
             )
         except (OSError, subprocess.TimeoutExpired):
             found[name] = None
+            if cache is not None:
+                cache[name] = None
             continue
         path = done.stdout.strip()
         found[name] = pathlib.Path(path) if done.returncode == 0 and path else None
+        if cache is not None:
+            cache[name] = found[name]
     return found
 
 
-def cli(given: str | None) -> pathlib.Path:
-    return texref.prelum_cli(given)
+def resolve_dependency_dirs(
+    roots: list[pathlib.Path],
+    kpse: str,
+    cache: dict | None = None,
+) -> list[pathlib.Path]:
+    """Every directory kpathsea needs for the roots and their dependencies.
 
-
-def font_dirs(given: list[str]) -> list[pathlib.Path]:
-    dirs = [pathlib.Path(path).resolve() for path in given]
-    if not dirs:
-        for root in (
-            pathlib.Path("/usr/share/texlive/texmf-dist/fonts/tfm"),
-            pathlib.Path("/usr/share/texmf/fonts/tfm"),
-            pathlib.Path("/usr/local/texlive/texmf-dist/fonts/tfm"),
-            pathlib.Path("C:/msys64/ucrt64/share/texmf-dist/fonts/tfm"),
-        ):
-            if not root.is_dir():
+    A package such as hyperref loads further packages (iftex, kvsetkeys,
+    ...); the `.lvt` only names the first.  Follow `\\RequirePackage`/`\\input`
+    references recursively through kpsewhich so the engine sees the whole
+    dependency tree, the way l3build does.
+    """
+    if cache is None:
+        cache = {}
+    dirs: set[pathlib.Path] = set()
+    seen: set[pathlib.Path] = set()
+    queue = list(roots)
+    while queue:
+        path = queue.pop()
+        if path in seen or not path.is_file():
+            continue
+        seen.add(path)
+        dirs.add(path.parent)
+        try:
+            if path.stat().st_size > 2_000_000:
                 continue
-            found = {}
-            for candidate in root.rglob("*.tfm"):
-                if candidate.stem in REQUIRED_FONTS and candidate.parent not in dirs:
-                    found.setdefault(candidate.parent, None)
-            dirs.extend(sorted(found))
-    return [path for path in dirs if path.is_dir()]
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for name in referenced_files(text):
+            if name not in cache:
+                resolve_via_kpsewhich([name], kpse, cache)
+            found = cache.get(name)
+            if found is not None and found not in seen:
+                queue.append(found)
+    return sorted(dirs, key=str)
+
+
+def cli(given: str | None) -> pathlib.Path:
+    return texref.prelum_cli(given).resolve()
+
+
+def font_dirs(given: list[str], roots=None) -> list[pathlib.Path]:
+    """TFM directories: explicit ones, else every directory holding a TFM."""
+    return texref.tfm_font_dirs(given, roots)
 
 
 def ensure_latex_dir(latex_dir: pathlib.Path) -> bool:
@@ -440,7 +475,16 @@ def ensure_latex_dir(latex_dir: pathlib.Path) -> bool:
 
 def latex_inputs(latex_dir: pathlib.Path, work: pathlib.Path, extra: list[pathlib.Path]) -> list[pathlib.Path]:
     dirs = [work, latex_dir]
-    for rel in ("latex/l3kernel", "latex/l3packages", "latex/latexconfig", "generic/unicode-data"):
+    for rel in (
+        "latex/l3kernel",
+        "latex/l3packages",
+        "latex/latexconfig",
+        "latex/pdfmanagement",
+        "latex/tagpdf",
+        "latex/graphics-def",
+        "latex/mwe",
+        "generic/unicode-data",
+    ):
         candidate = TEX_SRC / rel
         if candidate.is_dir():
             dirs.append(candidate)
@@ -464,6 +508,51 @@ def prepare_format_work(work: pathlib.Path) -> None:
             hyphen.write_text("% no patterns\n", encoding="ascii")
 
 
+def format_path(work: pathlib.Path, personality: str = "pdftex") -> pathlib.Path:
+    """The cached format file for an engine personality.
+
+    pdfTeX/e-TeX share `latex.fmt`; XeTeX and LuaTeX have their own
+    `latex-xetex.fmt` / `latex-luatex.fmt` because a format records the
+    personality that wrote it (docs/08 F10).
+    """
+    name = ENGINE_PERSONALITY.get(personality, personality)
+    stem = FORMAT_STEMS.get(name, f"latex-{name}")
+    return pathlib.Path(work) / f"{stem}.fmt"
+
+
+def format_personality(path: pathlib.Path) -> str | None:
+    """The personality byte in a Prelum format header, when readable."""
+    try:
+        with pathlib.Path(path).open("rb") as handle:
+            header = handle.read(22)
+    except OSError:
+        return None
+    if len(header) < 22 or header[:len(FORMAT_MAGIC)] != FORMAT_MAGIC:
+        return None
+    return PERSONALITY_BYTES.get(header[21])
+
+
+def format_is_current(
+    path: pathlib.Path,
+    personality: str,
+    sources: list[pathlib.Path] | tuple = (),
+) -> bool:
+    """Whether a cached format exists, names the personality and is fresh."""
+    if not path.is_file() or format_personality(path) != personality:
+        return False
+    try:
+        built = path.stat().st_mtime_ns
+    except OSError:
+        return False
+    for source in sources:
+        try:
+            if pathlib.Path(source).stat().st_mtime_ns > built:
+                return False
+        except OSError:
+            continue
+    return True
+
+
 def build_format(
     binary: pathlib.Path,
     latex_dir: pathlib.Path,
@@ -471,26 +560,69 @@ def build_format(
     inputs: list[pathlib.Path],
     fonts: list[pathlib.Path],
     timeout: float | None,
+    personality: str = "pdftex",
 ) -> tuple[bool, str]:
+    name = ENGINE_PERSONALITY.get(personality, personality)
     prepare_format_work(work)
-    args = [
+    fmt = format_path(work, name)
+    try:
+        fmt.unlink()
+    except FileNotFoundError:
+        pass
+    args = []
+    if name == "luatex":
+        args += ["--personality", "luatex", "--lua"]
+    elif name != "pdftex":
+        args += ["--personality", name]
+    args += [
         "-ini",
         str(latex_dir / "latex.ltx"),
         "--output-directory",
         str(work),
         "--jobname",
-        "latex",
+        fmt.stem,
     ]
     for directory in inputs:
         args += ["--input-dir", str(directory)]
     for directory in fonts:
         args += ["--font-dir", str(directory)]
     record = texref.run(binary, args, timeout=timeout)
-    fmt = work / "latex.fmt"
-    if record.returncode != 0 or not fmt.exists():
+    if not fmt.exists() or format_personality(fmt) != name:
         detail = (record.stdout + record.stderr).strip().splitlines()[:3]
-        return False, f"latex.fmt build: exit {record.returncode} {detail}"
+        return False, f"{fmt.name} build: exit {record.returncode} {detail}"
     return True, ""
+
+
+def lua_feature_reason(
+    binary: pathlib.Path, timeout: float | None = 30.0
+) -> str | None:
+    """Why the CLI cannot run LuaTeX, or None when `--lua` is accepted."""
+    with tempfile.TemporaryDirectory(prefix="prelum-lua-probe-") as scratch:
+        probe = pathlib.Path(scratch) / "probe.tex"
+        probe.write_text("\\end\n", encoding="ascii")
+        record = texref.run(
+            binary,
+            [
+                str(probe),
+                "--lua",
+                "--output-directory",
+                scratch,
+                "--jobname",
+                "probe",
+            ],
+            timeout=timeout,
+        )
+    output = record.stdout + record.stderr
+    if record.timed_out:
+        return f"Prelum CLI `--lua` probe timed out after {timeout:g}s"
+    if LUA_FEATURE_MESSAGE in output:
+        return (
+            f"Prelum CLI at {binary} lacks the `lua` feature "
+            "(cargo build -p prelum-cli --features lua)"
+        )
+    if "unknown option" in output.lower() or "unrecognized" in output.lower():
+        return f"Prelum CLI at {binary} does not accept `--lua`: {output.strip()[:120]}"
+    return None
 
 
 def prepare_test(work: pathlib.Path, stem: str, testdir: pathlib.Path, support: pathlib.Path) -> None:
@@ -565,7 +697,9 @@ def run_case(
         args += ["--input-dir", str(directory)]
     for directory in fonts:
         args += ["--font-dir", str(directory)]
-    if personality != "pdftex":
+    if personality == "luatex":
+        args = ["--personality", personality, "--lua", *args]
+    elif personality != "pdftex":
         args = ["--personality", personality, *args]
     for number in range(1, checkruns + 1):
         if log.exists():
@@ -604,6 +738,16 @@ def main() -> int:
     parser.add_argument("--timeout", type=float, default=300.0)
     parser.add_argument("--list", action="store_true")
     parser.add_argument("--record", action="store_true")
+    parser.add_argument(
+        "--luatex",
+        action="store_true",
+        help="include luatex cases in mixed-engine configs (needs CLI --features lua)",
+    )
+    parser.add_argument(
+        "--baseline",
+        default=str(BASELINE),
+        help="known-failure ledger (default: tools/latex-testfiles.baseline)",
+    )
     parser.add_argument("--no-build-format", action="store_true")
     parser.add_argument(
         "--no-system-tex",
@@ -637,7 +781,7 @@ def main() -> int:
         for config in configs:
             try:
                 settings, testdir, support, found, unsupported = discover_cases(
-                    bundle_dir, config, label
+                    bundle_dir, config, label, include_luatex=args.luatex
                 )
             except ConfigError as error:
                 return texref.fail(str(error))
@@ -658,7 +802,7 @@ def main() -> int:
     if skipped_configs:
         notes.append(f"configs without testfiles skipped: {', '.join(sorted(skipped_configs))}")
     if skipped_engines:
-        notes.append(f"unsupported engines skipped: {', '.join(sorted(skipped_engines))}")
+        notes.append(f"engines skipped: {', '.join(sorted(skipped_engines))}")
     if not cases:
         return texref.skip(f"no LaTeX testfiles cases selected under {BASE}")
     if args.limit > 0:
@@ -673,6 +817,11 @@ def main() -> int:
     if not binary.exists():
         return texref.fail(f"no prelum binary at {binary}")
 
+    if any(ENGINE_PERSONALITY[engine] == "luatex" for _, _, _, _, engine in cases):
+        reason = lua_feature_reason(binary, timeout=min(args.timeout, 30.0))
+        if reason is not None:
+            return texref.skip(reason)
+
     fonts = font_dirs(args.font_dir)
     if not fonts:
         return texref.skip("no TFM font tree found (install TeX Live fonts or pass --font-dir)")
@@ -682,12 +831,37 @@ def main() -> int:
         return texref.fail(f"latex-format did not produce latex.ltx in {latex_dir}")
 
     work = pathlib.Path(args.work).resolve()
-    fmt = work / "latex.fmt"
-    if not args.no_build_format or not fmt.exists():
+    required_personalities = []
+    for _, _, _, _, engine in cases:
+        personality = ENGINE_PERSONALITY[engine]
+        if personality not in required_personalities:
+            required_personalities.append(personality)
+    sources = [latex_dir / "latex.ltx", binary]
+    formats = {}
+    for personality in required_personalities:
+        fmt = format_path(work, personality)
+        if args.no_build_format:
+            # Reuse a matching-named format when it is present; the name
+            # carries the personality, and a missing one is still built.
+            if fmt.exists():
+                formats[personality] = fmt
+                continue
+        elif format_is_current(fmt, personality, sources):
+            formats[personality] = fmt
+            continue
         base_inputs = latex_inputs(latex_dir, work, [SUPPORT])
-        built, reason = build_format(binary, latex_dir, work, base_inputs, fonts, args.timeout)
+        built, reason = build_format(
+            binary,
+            latex_dir,
+            work,
+            base_inputs,
+            fonts,
+            args.timeout,
+            personality=personality,
+        )
         if not built:
             return texref.fail(reason)
+        formats[personality] = fmt
 
     system_dirs = {}
     kpse = None if args.no_system_tex else texref.resolve_reference(None, "kpsewhich")
@@ -706,12 +880,11 @@ def main() -> int:
             names = referenced_files(text)
             referenced[key] = names
             wanted.update(names)
-        locations = resolve_via_kpsewhich(wanted, kpse)
+        location_cache: dict = {}
+        locations = resolve_via_kpsewhich(wanted, kpse, location_cache)
         for key, names in referenced.items():
-            system_dirs[key] = sorted(
-                {locations[name].parent for name in names if locations.get(name) is not None},
-                key=str,
-            )
+            roots = [locations[name] for name in names if locations.get(name) is not None]
+            system_dirs[key] = resolve_dependency_dirs(roots, kpse, location_cache)
 
     tests_root = work / "cases"
     jobs = []
@@ -726,10 +899,11 @@ def main() -> int:
 
     def run_job(job):
         ident, label, config, stem, engine, testdir, support, inputs, checkruns = job
+        personality = ENGINE_PERSONALITY[engine]
         return run_case(
             (ident, label, config, stem, engine),
             binary=binary,
-            fmt=fmt,
+            fmt=formats[personality],
             tests_root=tests_root,
             testdir=testdir,
             support=support,
@@ -753,11 +927,14 @@ def main() -> int:
         if reason is not None:
             failed[ident] = reason
 
+    baseline_path = pathlib.Path(args.baseline)
+    if args.record:
+        baseline_path.parent.mkdir(parents=True, exist_ok=True)
     return texref.judge(
         "latex-testfiles",
         seen,
         failed,
-        BASELINE,
+        baseline_path,
         record=args.record,
         notes=notes,
     )

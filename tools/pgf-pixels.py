@@ -81,6 +81,11 @@ def capped() -> None:
 # the margin the gate has always used for the printed page.
 TOLERANCE = 1.5
 
+# The ink-box edge slack passed to svg-pixels for the second readers.  This
+# lets the comparison reach the pixel count when reader hinting moves a box
+# edge by a few pixels; TOLERANCE stays 1.5% and still decides the verdict.
+READER_INK_SLACK = 16
+
 
 def percent(text: str) -> float | None:
     """The fraction a comparison reported, or None when it said nothing."""
@@ -136,7 +141,8 @@ def reference_spread(pdf: pathlib.Path, ours: pathlib.Path, args) -> float | Non
     run = subprocess.run(
         ["python3", str(PIXELS), str(ours), "--reference-pdf", str(pdf),
          "--dpi", str(READER_DPI), "--pdf-renderer", "poppler",
-         "--pdf-renderer2", "mupdf"],
+         "--pdf-renderer2", "mupdf",
+         "--reader-ink-slack", str(READER_INK_SLACK)],
         capture_output=True, text=True,
     )
     return percent(run.stdout)
@@ -318,7 +324,8 @@ def main() -> int:
         else:
             loose = subprocess.run(
                 ["python3", str(PIXELS), str(ours),
-                 "--reference-dvi", str(dvi), "--dpi", str(READER_DPI)],
+                 "--reference-dvi", str(dvi), "--dpi", str(READER_DPI),
+                 "--reader-ink-slack", str(READER_INK_SLACK)],
                 capture_output=True, text=True, env=env,
             )
             loose_pct = percent(loose.stdout)
@@ -353,7 +360,8 @@ def main() -> int:
                     third = subprocess.run(
                         ["python3", str(PIXELS), str(ours),
                          "--reference-pdf", str(pdf), "--dpi", str(READER_DPI),
-                         "--pdf-renderer", drawer],
+                         "--pdf-renderer", drawer,
+                         "--reader-ink-slack", str(READER_INK_SLACK)],
                         capture_output=True, text=True, env=env,
                     )
                     third_pct = percent(third.stdout)

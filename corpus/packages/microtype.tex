@@ -1,0 +1,11 @@
+% GATE-01 matrix: microtype package (tiny, deterministic).
+\documentclass{article}
+\usepackage{microtype}
+\pagestyle{empty}
+\begin{document}
+\setbox0=\hbox{microtype}
+\typeout{MATRIX-OUTPUT-BEGIN}
+\typeout{microtype|wd=\the\wd0|ht=\the\ht0|dp=\the\dp0}
+\typeout{MATRIX-OUTPUT-END}
+\noindent\box0\par
+\end{document}

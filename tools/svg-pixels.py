@@ -23,6 +23,13 @@ comparable at all.
 The rasteriser is `resvg` when it is installed and `inkscape` otherwise.
 The same one is used for both pages: comparing two rasterisers would
 measure the renderers rather than the drawing.
+
+For a second reader (`--reference-dvi` or `--reference-pdf`) the ink box is
+measured with the 8/255 pixel slack so a near-white gradient fringe or a 254
+background is not ink, and its edges may differ by `--reader-ink-slack`
+pixels (default 16) before the comparison is refused.  This only lets the
+pixel count run; the pixel fraction and the normal tolerance still decide
+the verdict.
 """
 
 import argparse
@@ -50,6 +57,12 @@ except ImportError:
 # a different *colour* rather than a different rounding.
 TOLERANCE = 0.0005
 SLACK = 8
+# How far a second reader's ink-box edges may differ from ours before the
+# comparison is refused.  PDF/DVI rasterisers hint outlines and round page
+# edges to whole pixels, so a box can differ by a few pixels even when the
+# drawing is within the pixel tolerance.  This is about two big points at
+# 600 dpi; the pixel fraction and TOLERANCE still decide the verdict.
+READER_INK_SLACK = 16
 
 
 def first_page(svg: pathlib.Path, scratch: pathlib.Path) -> pathlib.Path:
@@ -69,7 +82,7 @@ def first_page(svg: pathlib.Path, scratch: pathlib.Path) -> pathlib.Path:
     if start < 0 or end < 0:
         return svg
     page = scratch / "page-one.svg"
-    page.write_text(text[:start] + text[start : end + len("</svg>", encoding="utf-8")])
+    page.write_text(text[:start] + text[start : end + len("</svg>")])
     return page
 
 
@@ -317,13 +330,23 @@ def write_png(path: pathlib.Path, width: int, height: int, rgb: bytes) -> None:
 TABLE = pathlib.Path(__file__).resolve().parent.parent / "crates/micro-gs/data/cmyk-rgb.bin"
 
 # A third PDF reader: a pure-Rust engine of our own, still in development, so
-# it is a vote and never the only one.  Its path moves with that project.
-TORCULAR = pathlib.Path(
-    os.environ.get(
-        "TORCULAR",
-        "/home/nzinfo/src.pdfium/torcular/target/release/torcular",
-    )
-)
+# it is a vote and never the only one.  Its path moves with that project; use
+# the sibling torcular-meta workspace when present, then older layouts.
+def _default_torcular() -> pathlib.Path:
+    root = pathlib.Path(__file__).resolve().parent.parent
+    candidates = [
+        root.parent.parent / "torcular-meta" / "target" / "release" / "torcular",
+        root.parent / "torcular-meta" / "target" / "release" / "torcular",
+        pathlib.Path("/home/nzinfo/src.typographia/torcular-meta/target/release/torcular"),
+        pathlib.Path("/home/nzinfo/src.pdfium/torcular/target/release/torcular"),
+    ]
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return candidates[0]
+
+
+TORCULAR = pathlib.Path(os.environ.get("TORCULAR", str(_default_torcular())))
 
 
 def cmyk_table():
@@ -417,6 +440,19 @@ def printed_page_colours(svg: str, dvi: pathlib.Path):
     return pattern.subn(swap, svg)
 
 
+def reader_reference(args) -> bool:
+    """Whether the reference is a second reader (DVI or PDF), not an SVG."""
+    return args.reference_dvi is not None or args.reference_pdf is not None
+
+
+def ink_box_settings(args) -> tuple[int, int]:
+    """(white-threshold slack, allowed ink-box edge delta) for this run."""
+    ink_slack = max(0, args.ink_slack)
+    if reader_reference(args):
+        return SLACK, max(ink_slack, max(0, args.reader_ink_slack))
+    return 0, ink_slack
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("ours", type=pathlib.Path)
@@ -426,6 +462,12 @@ def main() -> int:
         "--ink-slack", type=int, default=1,
         help="how far the ink boxes may differ before the page is refused; "
              "the PDF references rasterise with their own edge rounding",
+    )
+    ap.add_argument(
+        "--reader-ink-slack", type=int, default=READER_INK_SLACK,
+        help="how far a PDF/DVI reader's ink-box edges may differ from ours "
+             "before the comparison is refused; the pixel fraction and "
+             "tolerance still decide (default: 16 pixels)",
     )
     ap.add_argument("--report", type=pathlib.Path, default=None,
                     help="where the failure images go (default: beside OURS)")
@@ -457,6 +499,8 @@ def main() -> int:
     if args.reference is None and args.reference_dvi is None and args.reference_pdf is None:
         ap.error("give REFERENCE.svg, --reference-dvi or --reference-pdf")
     origin = tuple(float(v) for v in args.reference_origin.split(","))
+    reader = reader_reference(args)
+    box_white_slack, box_edge_slack = ink_box_settings(args)
     with tempfile.TemporaryDirectory() as scratch:
         mine = pathlib.Path(scratch) / "ours.png"
         theirs = pathlib.Path(scratch) / "reference.png"
@@ -493,8 +537,8 @@ def main() -> int:
     # have the same box, so a difference in the box is a difference in the
     # drawing, and it is reported on its own rather than as a cloud of
     # edge pixels.
-    box_a = ink_box(a, w1, h1)
-    box_b = ink_box(b, w2, h2)
+    box_a = ink_box(a, w1, h1, box_white_slack)
+    box_b = ink_box(b, w2, h2, box_white_slack)
     if box_a is None or box_b is None:
         print(f"FAIL {args.ours}: {'ours' if box_a is None else 'the reference'} is blank")
         return 1
@@ -621,19 +665,30 @@ def main() -> int:
             f"({box_b[2] - box_b[0]}x{theirs_tall} pixels)"
         )
         return 43
-    # One pixel of slack per edge: where the first and last antialiased pixel
-    # fall is a rasteriser's business, and the shapes are compared pixel by
-    # pixel below anyway.  Comparing the four edges rather than two spans
-    # keeps that slack from cancelling: a stroke whose top edge lands half a
-    # pixel high and whose bottom edge lands half a pixel low is the same
-    # stroke, but its span reads two pixels long.
-    if any(abs(p - q) > args.ink_slack for p, q in zip(box_a, box_b)):
+    # One pixel of slack per edge for an SVG reference: where the first and
+    # last antialiased pixel fall is a rasteriser's business, and the shapes
+    # are compared pixel by pixel below anyway.  Comparing the four edges
+    # rather than two spans keeps that slack from cancelling: a stroke whose
+    # top edge lands half a pixel high and whose bottom edge lands half a
+    # pixel low is the same stroke, but its span reads two pixels long.
+    # A second reader gets the explicit reader slack instead, because its
+    # hinting and near-white background edges can move the box by a few
+    # pixels; the pixel count and tolerance still decide the verdict.
+    ink_delta = max((abs(p - q) for p, q in zip(box_a, box_b)), default=0)
+    if ink_delta > box_edge_slack:
         if reference_gap is not None:
             print(f"SKIP {args.ours}: {reference_gap}")
             return 43
-        print(
-            f"FAIL {args.ours}: the ink is {span(box_a)} against {span(box_b)}"
-        )
+        if reader:
+            print(
+                f"FAIL {args.ours}: the ink is {span(box_a)} against "
+                f"{span(box_b)} (reader ink-box delta {ink_delta}px > "
+                f"slack {box_edge_slack}px)"
+            )
+        else:
+            print(
+                f"FAIL {args.ours}: the ink is {span(box_a)} against {span(box_b)}"
+            )
         return 1
 
     # Two pages of the same size draw the same picture at the same place, so
@@ -652,7 +707,8 @@ def main() -> int:
     # the move: the gate compares a page, not a shape.  One pixel of slack,
     # for the same reason the span has it -- where the last antialiased
     # pixel of a mitre tip lands is the rasteriser's business.
-    moved = same_page and (abs(dx) > 1 or abs(dy) > 1)
+    move_slack = box_edge_slack if reader else 1
+    moved = same_page and (abs(dx) > move_slack or abs(dy) > move_slack)
     # docs/02-acceptance.md asks for both: few enough pixels over the slack,
     # and nothing anywhere off by more than it.
     # The fraction is the bound; the largest difference is reported, not
@@ -666,9 +722,14 @@ def main() -> int:
     if verdict == "FAIL" and reference_gap is not None:
         print(f"SKIP {args.ours}: {reference_gap}")
         return 43
+    reader_note = ""
+    if reader and ink_delta > max(0, args.ink_slack):
+        reader_note = (
+            f" [reader ink-box delta {ink_delta}px <= slack {box_edge_slack}px]"
+        )
     print(
         f"{verdict} {args.ours}: {count} of {total} pixels differ "
-        f"({fraction:.5%}), largest difference {worst}/255"
+        f"({fraction:.5%}), largest difference {worst}/255{reader_note}"
     )
     if moved:
         print(f"  the ink is offset by {dx},{dy} pixels")
@@ -793,23 +854,35 @@ def ink_outside(
     return count
 
 
-def ink_box(rgb: bytes, width: int, height: int):
-    """The box the ink occupies, or `None` for a blank page."""
+def ink_box(rgb: bytes, width: int, height: int, slack: int = 0):
+    """The box the ink occupies, or `None` for a blank page.
+
+    `slack` ignores pixels within that many levels of white in every channel;
+    the default 0 keeps the strict SVG-vs-SVG box.  A second reader passes
+    the pixel slack so a near-white gradient fringe or a 254 background does
+    not become ink.
+    """
+    slack = min(max(slack, 0), 255)
     if numpy is not None:
         page = numpy.frombuffer(rgb, dtype=numpy.uint8).reshape(height, width, 3)
-        ink = (page != 255).any(axis=2)
+        ink = ((255 - page) > slack).any(axis=2)
         if not ink.any():
             return None
         rows = numpy.where(ink.any(axis=1))[0]
         columns = numpy.where(ink.any(axis=0))[0]
         return int(columns[0]), int(rows[0]), int(columns[-1]), int(rows[-1])
+    threshold = 255 - slack
     left, top, right, bottom = width, height, -1, -1
     for y in range(height):
         row = rgb[y * width * 3 : (y + 1) * width * 3]
-        if row.count(255) == len(row):
+        if min(row) >= threshold:
             continue
         for x in range(width):
-            if row[x * 3] != 255 or row[x * 3 + 1] != 255 or row[x * 3 + 2] != 255:
+            if (
+                row[x * 3] < threshold
+                or row[x * 3 + 1] < threshold
+                or row[x * 3 + 2] < threshold
+            ):
                 left = min(left, x)
                 right = max(right, x)
                 top = min(top, y)

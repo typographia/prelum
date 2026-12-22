@@ -1,0 +1,23 @@
+[package]
+name = "prelum-pdf"
+description = "L4: the PDF writer. A scene in, PDF bytes out."
+version = "0.0.1"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/typographia/prelum-pdf"
+rust-version = "1.80"
+
+[dependencies]
+image = { git = "https://github.com/typographia/image.git", rev = "e2894e28513fad229851a931538266640175c49a", default-features = false, features = ["png", "jpeg"] }
+prelum-scene = { git = "https://github.com/typographia/prelum-scene.git", rev = "4d790b0ca9d347d2873ddfe16946ddac5d06e487" }
+prelum-type1 = { git = "https://github.com/typographia/prelum-type1.git", rev = "90ec38587701cad68bae7910882840913bda1d99" }
+torcular-syntax = { git = "https://github.com/typographia/torcular-syntax.git", rev = "32d00380acef207583580c6649ad647c29be82ed" }
+
+[dev-dependencies]
+prelum-font-otf = { git = "https://github.com/typographia/prelum-font-otf.git", rev = "c577e94a16473cf90d87d15e9b55201fca331f5e" }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }

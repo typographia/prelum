@@ -1,0 +1,11 @@
+% GATE-01 matrix: babel package (tiny, deterministic).
+\documentclass{article}
+\usepackage[english]{babel}
+\pagestyle{empty}
+\begin{document}
+\setbox0=\hbox{\foreignlanguage{english}{babel}}
+\typeout{MATRIX-OUTPUT-BEGIN}
+\typeout{babel|wd=\the\wd0|ht=\the\ht0|dp=\the\dp0}
+\typeout{MATRIX-OUTPUT-END}
+\noindent\box0\par
+\end{document}

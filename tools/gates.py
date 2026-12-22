@@ -117,6 +117,9 @@ def spec_errors() -> tuple:
 
 def main() -> int:
     args = sys.argv[1:]
+    if "--help" in args or "-h" in args:
+        print(__doc__.strip())
+        return 0
     strict = "--strict" in args
 
     gates = [
@@ -135,57 +138,74 @@ def main() -> int:
                 "test_*.py",
             ],
         ),
-        ("layers", ["python", str(ROOT / "tools" / "check-layers.py")]),
+        ("layers", [sys.executable, str(ROOT / "tools" / "check-layers.py")]),
         (
             "obligations",
-            ["python", str(ROOT / "tools" / "check-obligations.py"), "--all"],
+            [sys.executable, str(ROOT / "tools" / "check-obligations.py"), "--all"],
         ),
         # The format build and the plain documents: the critical path's first
         # step, and it needs the CLI, so it builds it when it is missing.
-        ("plain-corpus", ["python", str(ROOT / "tools" / "plain-corpus.py")]),
+        ("plain-corpus", [sys.executable, str(ROOT / "tools" / "plain-corpus.py")]),
         # Generate docstrip.tex/latex.ltx from the reference sources, then
         # build latex.fmt and compile the LaTeX corpus with it.
-        ("latex-format", ["python", str(ROOT / "tools" / "latex-format.py")]),
-        ("latex-corpus", ["python", str(ROOT / "tools" / "latex-corpus.py")]),
+        ("latex-format", [sys.executable, str(ROOT / "tools" / "latex-format.py")]),
+        ("latex-corpus", [sys.executable, str(ROOT / "tools" / "latex-corpus.py")]),
         # The reference `.lvt`/`.tlg` validation suite (the base testfiles).
-        ("latex-testfiles", ["python", str(ROOT / "tools" / "latex-testfiles.py")]),
+        ("latex-testfiles", [sys.executable, str(ROOT / "tools" / "latex-testfiles.py")]),
         # A run that read the machine repeats from its own log.
-        ("lua-replay", ["python", str(ROOT / "tools" / "lua-replay.py")]),
+        ("lua-replay", [sys.executable, str(ROOT / "tools" / "lua-replay.py")]),
     ]
 
     # Gates that need a reference tree.
     if REFS.is_dir():
-        gates.append(("primitives", ["python", str(ROOT / "tools" / "check-primitives.py")]))
-        gates.append(("refspec", ["python", str(ROOT / "tools" / "check-refspec.py")]))
-        gates.append(("trip", ["python", str(ROOT / "tools" / "trip.py")]))
-        gates.append(("etrip", ["python", str(ROOT / "tools" / "etrip.py")]))
-        gates.append(("pdftex-tests", ["python", str(ROOT / "tools" / "pdftex-tests.py")]))
-        gates.append(("xetex-tests", ["python", str(ROOT / "tools" / "xetex-tests.py")]))
-        gates.append(("luatex-tests", ["python", str(ROOT / "tools" / "luatex-tests.py")]))
+        gates.append(("primitives", [sys.executable, str(ROOT / "tools" / "check-primitives.py")]))
+        gates.append(("refspec", [sys.executable, str(ROOT / "tools" / "check-refspec.py")]))
+        gates.append(("trip", [sys.executable, str(ROOT / "tools" / "trip.py")]))
+        gates.append(("etrip", [sys.executable, str(ROOT / "tools" / "etrip.py")]))
+        gates.append(("pdftex-tests", [sys.executable, str(ROOT / "tools" / "pdftex-tests.py")]))
+        gates.append(("xetex-tests", [sys.executable, str(ROOT / "tools" / "xetex-tests.py")]))
+        gates.append(("luatex-tests", [sys.executable, str(ROOT / "tools" / "luatex-tests.py")]))
 
     if "--list" in args:
         for name, command in gates:
             print(f"{name}: {' '.join(command)}")
         return 0
 
+    only = None
+    for index, arg in enumerate(args):
+        if arg == "--only":
+            if index + 1 >= len(args):
+                print("gates: --only needs a comma-separated gate list", file=sys.stderr)
+                return 2
+            only = {name for name in args[index + 1].split(",") if name}
+        elif arg.startswith("--only="):
+            only = {name for name in arg.split("=", 1)[1].split(",") if name}
+    if only is not None:
+        known = {name for name, _ in gates}
+        unknown = sorted(only - known - {"specs"})
+        if unknown:
+            print(f"gates: unknown gate(s): {', '.join(unknown)}", file=sys.stderr)
+            return 2
+        gates = [(name, command) for name, command in gates if name in only]
+
     results = []
-    if have_allium():
-        results.append(("specs", *spec_errors()))
-    else:
-        results.append(("specs", "SKIP", need_allium()))
+    if only is None or "specs" in only:
+        if have_allium():
+            results.append(("specs", *spec_errors()))
+        else:
+            results.append(("specs", "SKIP", need_allium()))
 
     for name, command in gates:
         results.append((name, *run(command, name)))
 
     if not REFS.is_dir():
-        results.append(("primitives", "SKIP", f"no reference tree at {REFS}"))
-        results.append(("refspec", "SKIP", f"no reference tree at {REFS}"))
-        results.append(("trip", "SKIP", f"no reference tree at {REFS}"))
-        results.append(("etrip", "SKIP", f"no reference tree at {REFS}"))
-        results.append(("pdftex-tests", "SKIP", f"no reference tree at {REFS}"))
-        results.append(("xetex-tests", "SKIP", f"no reference tree at {REFS}"))
-        results.append(("luatex-tests", "SKIP", f"no reference tree at {REFS}"))
-    if not have_allium():
+        for name in (
+            "primitives", "refspec", "trip", "etrip", "pdftex-tests",
+            "xetex-tests", "luatex-tests",
+        ):
+            if only is None or name in only:
+                results.append((name, "SKIP", f"no reference tree at {REFS}"))
+    if not have_allium() and (only is None or "obligations" in only):
         results.append(("obligations", "SKIP", need_allium()))
 
     width = max(len(name) for name, _, _ in results)

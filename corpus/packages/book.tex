@@ -1,0 +1,10 @@
+% GATE-01 matrix: book class (tiny, deterministic).
+\documentclass{book}
+\pagestyle{empty}
+\begin{document}
+\setbox0=\hbox{book}
+\typeout{MATRIX-OUTPUT-BEGIN}
+\typeout{book|wd=\the\wd0|ht=\the\ht0|dp=\the\dp0}
+\typeout{MATRIX-OUTPUT-END}
+\noindent\box0\par
+\end{document}

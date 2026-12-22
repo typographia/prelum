@@ -1,0 +1,10 @@
+% GATE-01 matrix: memoir class (tiny, deterministic).
+\documentclass{memoir}
+\pagestyle{empty}
+\begin{document}
+\setbox0=\hbox{memoir}
+\typeout{MATRIX-OUTPUT-BEGIN}
+\typeout{memoir|wd=\the\wd0|ht=\the\ht0|dp=\the\dp0}
+\typeout{MATRIX-OUTPUT-END}
+\noindent\box0\par
+\end{document}

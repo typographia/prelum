@@ -47,5 +47,20 @@ jobs:
       - name: Build the CLI with Lua
         run: cargo build -p prelum-cli --features lua --locked
 
+      - name: Check engine crates for wasm32
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo check --locked --target wasm32-unknown-unknown \
+            -p prelum-input -p prelum-expand -p prelum-box -p prelum-par \
+            -p prelum-hyphen -p prelum-math -p prelum-font -p prelum-font-tfm \
+            -p prelum-font-otf -p prelum-shape -p prelum-type1 -p prelum-scene \
+            -p prelum-svg -p prelum-woff2 -p prelum-dvi -p prelum-format \
+            -p prelum-lua -p micro-gs
+
+      - name: Report release CLI and dependency sizes
+        run: |
+          cargo build --release --locked -p prelum-cli --features lua
+          python3 tools/sizes.py --check
+
       - name: Gates
         run: python3 tools/gates.py

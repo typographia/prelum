@@ -63,6 +63,11 @@ ALLOWED = {
         "prelum-type1",
         "prelum-woff2",
     },
+    # The PDF writer: a scene plus font programs in, PDF bytes out.
+    "prelum-pdf": {
+        "prelum-scene",
+        "prelum-type1",
+    },
     "prelum-format": {
         "prelum-box",
         "prelum-expand",
@@ -86,6 +91,7 @@ ALLOWED = {
         "prelum-input",
         "prelum-lua",
         "prelum-math",
+        "prelum-pdf",
         "prelum-scene",
         "prelum-svg",
         "prelum-type1",
@@ -98,6 +104,8 @@ FEATURE_EDGES = {
     ("prelum-math", "prelum-par"): "text-mode",
     # The interpreter is optional in the CLI, as it is in the crate.
     ("prelum-cli", "prelum-lua"): "lua",
+    # The PDF writer is an opt-in output backend in the CLI.
+    ("prelum-cli", "prelum-pdf"): "pdf",
 }
 
 
