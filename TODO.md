@@ -994,7 +994,7 @@ incremental cache/diff code yet.
   filenames (`github-0519`), input path semantics (`github-0414/0422`),
   missing trailing output (`tlb-clubpenalty`).  Gate: representative
   base/tools/graphics subsets; `cargo test -p prelum-expand`.
-- [ ] **LATEX-07 — e-Trip transcript parity after ligature fix.**
+- [x] **LATEX-07 — e-Trip transcript parity after ligature fix.**
   After line 94, the next gaps are kern subtype display
   (normal vs explicit: `\kern3.0` vs `\kern 3.0`, requiring a `Node::Kern`
   subtype), `\marks` bad-register diagnostics, and the remaining
@@ -2986,7 +2986,7 @@ implemented as a group (the parameter families are eqtb slots, not code).
   documents on the first run (`\ifx` does not expand, so `\csname` needs an
   `\edef`; and 1in is not exactly 72.27pt in scaled points), which is the
   gate doing its job.  Wired into `tools/gates.py` and CI.
-- [ ] **An e-Trip transcript gate** (`tools/etrip.py`), wired into
+- [x] **An e-Trip transcript gate** (`tools/etrip.py`), wired into
   `tools/gates.py`: builds the e-Trip format with `-ini` from the reference
   `etexdir/etrip/etrip.tex`, runs the test document on it, normalizes the
   banner, dates, paths and memory-statistics lines the way `etriptest.test`
@@ -3025,6 +3025,10 @@ implemented as a group (the parameter families are eqtb slots, not code).
   (`(LABEL BOUNDARYCHAR) (LIG/ C q C q)`) must put a `\trip q (ligature |)`
   node before the plain q, and the remaining node dump (`\beginM` in math,
   `\mathon` widths) follows.
+  *Status 2026-12-22 (gate complete):* current release CLI rebuilt after the
+  expander allocation work; `python3 tools/etrip.py --cli
+  target/release/prelum` reports 3833/3833 normalized lines matching and
+  `python3 tools/trip.py` agrees on 82 complaints (floor 82).
 - [x] **A `latex2e` corpus gate** (`tools/latex-corpus.py` +
   `corpus/latex2e/`), wired into `tools/gates.py`: builds `latex.fmt` from the
   generated base files and compiles `article`, `boxes`, `math`, `table`,
