@@ -188,6 +188,34 @@ class CompareTest(unittest.TestCase):
             self.assertFalse(passed)
             self.assertIn("START-TEST-LOG", reason)
 
+    def test_external_input_names_match_l3build_parent_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            expected = root / "t.tlg"
+            expected.write_text(
+                "This is a generated file.\n"
+                "Don't change this file in any respect.\n"
+                "(../pdfmanagement-init.sty body\n",
+                encoding="utf-8",
+            )
+            log = (
+                "START-TEST-LOG\n"
+                "This is a generated file.\n"
+                "Don't change this file in any respect.\n"
+                "(./pdfmanagement-init.sty body\n"
+                "END-TEST-LOG\n"
+            )
+            passed, _ = ltf.compare_log(log, expected, root, [])
+            self.assertFalse(passed)
+            passed, reason = ltf.compare_log(
+                log,
+                expected,
+                root,
+                [],
+                external_names={"pdfmanagement-init.sty"},
+            )
+            self.assertTrue(passed, reason)
+
 
 class FormatTest(unittest.TestCase):
     def header(self, personality_byte):
@@ -320,6 +348,135 @@ class FormatTest(unittest.TestCase):
             )
             self.assertEqual(ltf.format_personality(work / "latex-luatex.fmt"), "luatex")
 
+    def test_format_source_pdftex_loads_pdftexconfig_before_latex(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            latex_dir = root / "latex"
+            latex_dir.mkdir()
+            (latex_dir / "latex.ltx").write_text("\\relax\n", encoding="utf-8")
+            tex_src = root / "texmf" / "tex"
+            ini = tex_src / "generic" / "tex-ini-files"
+            ini.mkdir(parents=True)
+            (ini / "pdftexconfig.tex").write_text("\\pdfoutput=1\n", encoding="ascii")
+            work = root / "work"
+            with mock.patch.object(ltf, "TEX_SRC", tex_src):
+                source = ltf.format_source(latex_dir, work, "pdftex")
+                again = ltf.format_source(latex_dir, work, "pdftex")
+                self.assertEqual(
+                    ltf.format_source(latex_dir, work, "xetex"),
+                    latex_dir / "latex.ltx",
+                )
+            self.assertEqual(source, work / "pdflatex.ini")
+            self.assertEqual(again, source)
+            self.assertEqual(
+                source.read_text(encoding="ascii"),
+                "% generated from pdftexconfig.tex + latex.ltx\n"
+                "\\input pdftexconfig.tex\n"
+                "\\input latex.ltx\n"
+                "\\endinput\n",
+            )
+            self.assertEqual(
+                (work / "pdftexconfig.tex").read_text(encoding="ascii"),
+                "\\pdfoutput=1\n",
+            )
+
+    def test_format_source_without_pdftexconfig_falls_back_to_latex(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            latex_dir = root / "latex"
+            latex_dir.mkdir()
+            (latex_dir / "latex.ltx").write_text("\\relax\n", encoding="utf-8")
+            with mock.patch.object(ltf, "TEX_SRC", root / "missing"):
+                self.assertEqual(
+                    ltf.format_source(latex_dir, root / "work", "pdftex"),
+                    latex_dir / "latex.ltx",
+                )
+
+    def test_pdflatex_format_can_be_disabled(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            latex_dir = root / "latex"
+            latex_dir.mkdir()
+            (latex_dir / "latex.ltx").write_text("\\relax\n", encoding="utf-8")
+            self.assertEqual(
+                ltf.format_source(
+                    latex_dir, root / "work", "pdftex", pdflatex=False
+                ),
+                latex_dir / "latex.ltx",
+            )
+            self.assertEqual(
+                ltf.use_pdflatex_format("auto", ltf.DEFAULT_BUNDLES), False
+            )
+            self.assertEqual(
+                ltf.use_pdflatex_format("auto", ["required/latex-lab"]), True
+            )
+            self.assertEqual(ltf.use_pdflatex_format("on", ["base"]), True)
+            self.assertEqual(ltf.use_pdflatex_format("off", ["required/firstaid"]), False)
+            with self.assertRaises(ValueError):
+                ltf.use_pdflatex_format("maybe", ["required/firstaid"])
+
+    def test_build_format_pdftex_uses_generated_wrapper(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            latex_dir = root / "latex"
+            latex_dir.mkdir()
+            (latex_dir / "latex.ltx").write_text("\\relax\n", encoding="utf-8")
+            tex_src = root / "texmf" / "tex"
+            ini = tex_src / "generic" / "tex-ini-files"
+            ini.mkdir(parents=True)
+            (ini / "pdftexconfig.tex").write_text("\\pdfoutput=1\n", encoding="ascii")
+            work = root / "work"
+            calls = []
+
+            def fake_run(binary, args, timeout=None):
+                calls.append((list(args), timeout))
+                jobname = args[args.index("--jobname") + 1]
+                directory = pathlib.Path(
+                    args[args.index("--output-directory") + 1]
+                )
+                (directory / f"{jobname}.fmt").write_bytes(self.header(0))
+                return ltf.texref.RunRecord(0, "", "")
+
+            with mock.patch.object(ltf, "TEX_SRC", tex_src):
+                with mock.patch.object(ltf.texref, "run", side_effect=fake_run):
+                    ok, reason = ltf.build_format(
+                        pathlib.Path("prelum"),
+                        latex_dir,
+                        work,
+                        [],
+                        [],
+                        42.0,
+                        personality="pdftex",
+                    )
+            self.assertTrue(ok, reason)
+            args, timeout = calls[0]
+            self.assertEqual(args[args.index("-ini") + 1], str(work / "pdflatex.ini"))
+            self.assertEqual(timeout, 42.0)
+            self.assertEqual(ltf.format_personality(work / "latex.fmt"), "pdftex")
+
+    def test_format_dependencies_include_pdftex_wrapper_sources(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            latex_dir = root / "latex"
+            latex_dir.mkdir()
+            (latex_dir / "latex.ltx").write_text("\\relax\n", encoding="utf-8")
+            tex_src = root / "texmf" / "tex"
+            ini = tex_src / "generic" / "tex-ini-files"
+            ini.mkdir(parents=True)
+            (ini / "pdftexconfig.tex").write_text("\\pdfoutput=1\n", encoding="ascii")
+            work = root / "work"
+            binary = root / "prelum"
+            with mock.patch.object(ltf, "TEX_SRC", tex_src):
+                pdf_sources = ltf.format_dependencies(
+                    latex_dir, work, "pdftex", binary
+                )
+                xe_sources = ltf.format_dependencies(
+                    latex_dir, work, "xetex", binary
+                )
+            self.assertIn(work / "pdflatex.ini", pdf_sources)
+            self.assertIn(work / "pdftexconfig.tex", pdf_sources)
+            self.assertEqual(xe_sources, [latex_dir / "latex.ltx", binary])
+
     def test_run_case_luatex_passes_personality_and_lua(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
@@ -420,6 +577,47 @@ class FormatTest(unittest.TestCase):
                 ltf.font_dirs([], roots=[root]),
                 [extra.resolve(), lm.resolve()],
             )
+
+
+class ExternalNamesTest(unittest.TestCase):
+    def test_external_file_names_exclude_local_and_missing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            external_a = root / "external-a"
+            external_b = root / "external-b"
+            local = root / "local"
+            for directory in (external_a, external_b, local):
+                directory.mkdir()
+            (external_a / "pdfmanagement-init.sty").write_text("x\n", encoding="utf-8")
+            (external_a / "shared.sty").write_text("x\n", encoding="utf-8")
+            (external_b / "tagpdf-base.sty").write_text("x\n", encoding="utf-8")
+            (local / "shared.sty").write_text("x\n", encoding="utf-8")
+            (local / "article.cls").write_text("x\n", encoding="utf-8")
+            self.assertEqual(
+                ltf.external_file_names([external_a, external_b], [local, root / "missing"]),
+                frozenset({"pdfmanagement-init.sty", "tagpdf-base.sty"}),
+            )
+
+
+class TimeoutTest(unittest.TestCase):
+    @staticmethod
+    def args(timeout=300.0, build_timeout=None, run_timeout=None):
+        return mock.Mock(
+            timeout=timeout,
+            build_timeout=build_timeout,
+            run_timeout=run_timeout,
+        )
+
+    def test_timeout_settings_fall_back_to_timeout(self):
+        self.assertEqual(ltf.timeout_settings(self.args()), (300.0, 300.0))
+        self.assertEqual(
+            ltf.timeout_settings(self.args(build_timeout=120.0, run_timeout=15.0)),
+            (120.0, 15.0),
+        )
+        self.assertEqual(
+            ltf.timeout_settings(self.args(timeout=7.0, run_timeout=2.0)),
+            (7.0, 2.0),
+        )
 
 
 class CliPathTest(unittest.TestCase):

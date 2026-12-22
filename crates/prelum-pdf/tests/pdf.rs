@@ -3729,3 +3729,98 @@ fn pdf_inclusion_rotates_and_scales_a_shifted_page_box() {
         );
     }
 }
+
+#[test]
+fn raw_backend_objects_keep_empty_newline_and_binary_stream_semantics() {
+    let scene = rule_page();
+    let objects = vec![
+        prelum_pdf::PdfObject {
+            number: 1,
+            stream: false,
+            attr: Vec::new(),
+            data: Vec::new(),
+        },
+        prelum_pdf::PdfObject {
+            number: 2,
+            stream: false,
+            attr: Vec::new(),
+            data: b"NOEOL-MARKER\n".to_vec(),
+        },
+        prelum_pdf::PdfObject {
+            number: 3,
+            stream: false,
+            attr: Vec::new(),
+            data: b"WITHEOL-MARKER\n".to_vec(),
+        },
+        prelum_pdf::PdfObject {
+            number: 4,
+            stream: true,
+            attr: Vec::new(),
+            data: (0..=255u8).collect(),
+        },
+    ];
+    let options = prelum_pdf::WriteOptions {
+        compress: false,
+        ..prelum_pdf::WriteOptions::default()
+    };
+    let mut first = Vec::new();
+    let report = prelum_pdf::write_with_objects(
+        &scene,
+        &TestFonts,
+        &options,
+        &objects,
+        &mut first,
+    )
+    .expect("the backend objects write");
+    assert_eq!(report.images, 0);
+    validate_pdf(&first);
+    assert!(contains(&first, b" 0 obj\nendobj\n"));
+    assert!(contains(&first, b"NOEOL-MARKER\nendobj\n"));
+    assert!(contains(&first, b"WITHEOL-MARKER\nendobj\n"));
+    let binary: Vec<u8> = (0..=255u8).collect();
+    assert!(contains(&first, &binary));
+    let mut second = Vec::new();
+    prelum_pdf::write_with_objects(
+        &scene,
+        &TestFonts,
+        &options,
+        &objects,
+        &mut second,
+    )
+    .expect("the backend objects write again");
+    assert_eq!(first, second, "backend objects are deterministic");
+}
+
+#[test]
+fn pdf_inclusion_page_marker_selects_the_requested_page() {
+    let mut source = multi_page_text_source();
+    source.extend_from_slice(b"\n%PRELUM-PAGE:2\n");
+    let scene = pdf_image_scene(source, "application/pdf");
+    let (pdf, report) = write(&scene);
+    assert_eq!(report.images, 1);
+    let text = String::from_utf8_lossy(&pdf);
+    assert!(has(&text, "/BBox [0 0 100 100]"));
+    assert!(!has(&text, "/BBox [0 0 50 50]"));
+    let path = pdf_path("pdf-selected-page");
+    std::fs::write(&path, &pdf).expect("the PDF is written");
+    if let Some(output) = run_tool("pdftotext", &[path.to_str().unwrap(), "-"]) {
+        assert!(
+            output.status.success(),
+            "pdftotext failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let extracted = String::from_utf8_lossy(&output.stdout);
+        let words: String = extracted.split_whitespace().collect();
+        assert_eq!(words, "B", "page 2 is included");
+    }
+    let _ = std::fs::remove_file(&path);
+
+    let mut missing = multi_page_text_source();
+    missing.extend_from_slice(b"\n%PRELUM-PAGE:5\n");
+    let scene = pdf_image_scene(missing, "application/pdf");
+    let mut out = Vec::new();
+    assert_eq!(
+        prelum_pdf::write(&scene, &TestFonts, &mut out),
+        Err(Error::InvalidImage)
+    );
+}

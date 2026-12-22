@@ -30,7 +30,10 @@ Usage:
     tools/gate02.py [--only ID ...] [--list] [--json PATH] [--strict-skips]
                     [--cli PATH] [--work DIR] [--limit N] [--jobs N]
                     [--fuzz-seed N] [--fuzz-count N] [--xdv-mode MODE]
-                    [--renderer NAME] [--no-build-format] [--timeout SECONDS]
+                    [--renderer NAME] [--dpi N] [--log-mode MODE]
+                    [--latex-lab-config NAME ...] [--no-build-format]
+                    [--timeout SECONDS] [--build-timeout SECONDS]
+                    [--run-timeout SECONDS]
 """
 
 from __future__ import annotations
@@ -188,6 +191,21 @@ def bundle_prerequisite(bundle: str) -> str | None:
     return None
 
 
+def split_values(values: list[str]) -> list[str]:
+    """Flatten repeatable/comma-separated option values, preserving order."""
+    result: list[str] = []
+    for value in values:
+        for part in str(value).split(","):
+            part = part.strip()
+            if part and part not in result:
+                result.append(part)
+    return result
+
+
+def seconds(value: float) -> str:
+    return f"{value:g}"
+
+
 def build_entries(args) -> list[Entry]:
     entries: list[Entry] = []
     cli = resolve_cli(args.cli)
@@ -196,8 +214,13 @@ def build_entries(args) -> list[Entry]:
         if args.baseline_dir
         else BASELINE_DIR
     )
+    latex_lab_configs = split_values(getattr(args, "latex_lab_config", None) or [])
+    build_timeout = getattr(args, "build_timeout", None)
+    run_timeout = getattr(args, "run_timeout", None)
 
     for ident, label, bundle, configs, baseline_name in BUNDLES:
+        if ident == "bundle:latex-lab" and latex_lab_configs:
+            configs = tuple(latex_lab_configs)
         command = [
             sys.executable,
             str(TOOLS / "latex-testfiles.py"),
@@ -215,6 +238,10 @@ def build_entries(args) -> list[Entry]:
             command += ["--jobs", str(args.jobs)]
         if args.no_build_format:
             command += ["--no-build-format"]
+        if build_timeout is not None:
+            command += ["--build-timeout", seconds(build_timeout)]
+        if run_timeout is not None:
+            command += ["--run-timeout", seconds(run_timeout)]
         work = work_dir(args.work, ident)
         if work is not None:
             command += ["--work", str(work)]
@@ -225,6 +252,8 @@ def build_entries(args) -> list[Entry]:
     trip_command = [sys.executable, str(TOOLS / "trip.py"), "--dvi"]
     if cli is not None:
         trip_command += ["--cli", str(cli)]
+    if run_timeout is not None:
+        trip_command += ["--timeout", seconds(run_timeout)]
     work = work_dir(args.work, "j2-trip-dvi")
     if work is not None:
         trip_command += ["--work", str(work)]
@@ -241,6 +270,11 @@ def build_entries(args) -> list[Entry]:
         oracle_command += ["--cli", str(cli)]
     if args.renderer:
         oracle_command += ["--renderer", args.renderer]
+    dpi = getattr(args, "dpi", None)
+    if dpi:
+        oracle_command += ["--dpi", str(dpi)]
+    if run_timeout is not None:
+        oracle_command += ["--timeout", seconds(run_timeout)]
     work = work_dir(args.work, "j7-pdf-oracle")
     if work is not None:
         oracle_command += ["--work", str(work)]
@@ -255,6 +289,8 @@ def build_entries(args) -> list[Entry]:
     luatex_command = [sys.executable, str(TOOLS / "luatex-tests.py")]
     if cli is not None:
         luatex_command += ["--cli", str(cli)]
+    if run_timeout is not None:
+        luatex_command += ["--timeout", seconds(run_timeout)]
     work = work_dir(args.work, "j9-luatex-corpus")
     if work is not None:
         luatex_command += ["--work", str(work)]
@@ -301,6 +337,10 @@ def build_entries(args) -> list[Entry]:
         xdv_command += ["--cli", str(cli)]
     if args.renderer:
         xdv_command += ["--renderer", args.renderer]
+    if dpi:
+        xdv_command += ["--dpi", str(dpi)]
+    if run_timeout is not None:
+        xdv_command += ["--timeout", seconds(run_timeout)]
     work = work_dir(args.work, "j10-xdv-parity")
     if work is not None:
         xdv_command += ["--work", str(work)]
@@ -317,6 +357,8 @@ def build_entries(args) -> list[Entry]:
         image_command += ["--cli", str(cli)]
     if args.baseline_dir:
         image_command += ["--baseline", str(baseline_root / "images.baseline")]
+    if run_timeout is not None:
+        image_command += ["--timeout", seconds(run_timeout)]
     work = work_dir(args.work, "j11-images")
     if work is not None:
         image_command += ["--work", str(work)]
@@ -354,6 +396,11 @@ def build_entries(args) -> list[Entry]:
         shaping_command += ["--jobs", str(args.jobs)]
     if args.no_build_format:
         shaping_command += ["--no-build-format"]
+    log_mode = getattr(args, "log_mode", None)
+    if log_mode:
+        shaping_command += ["--log-mode", log_mode]
+    if run_timeout is not None:
+        shaping_command += ["--timeout", seconds(run_timeout)]
     work = work_dir(args.work, "j12-shaping")
     if work is not None:
         shaping_command += ["--work", str(work)]
@@ -384,6 +431,8 @@ def build_entries(args) -> list[Entry]:
             "--warm",
             "--check-final",
         ]
+        if run_timeout is not None:
+            replay_command += ["--timeout", seconds(run_timeout)]
         work = work_dir(args.work, "j13-incremental-replay")
         if work is not None:
             replay_command += ["--work", str(work)]
@@ -562,9 +611,28 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--fuzz-count", type=int, default=2)
     parser.add_argument("--xdv-mode", choices=["rules", "text", "both"], default="both")
     parser.add_argument("--renderer", choices=["poppler", "mupdf", "torcular"], default=None)
+    parser.add_argument("--dpi", type=int, default=None)
+    parser.add_argument(
+        "--log-mode", choices=["auto", "full", "markers"], default=None
+    )
+    parser.add_argument(
+        "--latex-lab-config",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="override the latex-lab configs run by bundle:latex-lab",
+    )
     parser.add_argument("--no-build-format", action="store_true")
     parser.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT)
+    parser.add_argument("--build-timeout", type=float, default=None)
+    parser.add_argument("--run-timeout", type=float, default=None)
     args = parser.parse_args(argv)
+    for name in ("timeout", "build_timeout", "run_timeout"):
+        value = getattr(args, name)
+        if value is not None and value <= 0:
+            parser.error(f"--{name.replace('_', '-')} must be positive")
+    if args.dpi is not None and args.dpi <= 0:
+        parser.error("--dpi must be positive")
 
     human = sys.stderr if args.json_report == "-" else sys.stdout
     entries = build_entries(args)
@@ -597,7 +665,8 @@ def main(argv: list[str] | None = None) -> int:
         write_json(report, args.json_report)
     if summary["failed"]:
         return 1
-    if args.strict_skips and summary["skipped"]:
+    skip_lines = [line for result in results for line in result.skips]
+    if args.strict_skips and (summary["skipped"] or skip_lines):
         print("--strict-skips: a skipped gate is a failure", file=human)
         return 1
     return 0

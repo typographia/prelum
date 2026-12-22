@@ -188,6 +188,21 @@ pub struct WriteOptions {
     pub outlines: Vec<OutlineEntry>,
 }
 
+/// One raw PDF object the engine's backend primitives created.
+///
+/// `\pdfobj` writes object bodies the normal scene writer never sees:
+/// token-list objects are arbitrary PDF fragments, and stream objects hold
+/// bytes copied verbatim from a file.  `number` is pdfTeX's object number,
+/// kept for deterministic ordering; the writer renumbers objects into its
+/// own table.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PdfObject {
+    pub number: i32,
+    pub stream: bool,
+    pub attr: Vec<u8>,
+    pub data: Vec<u8>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct Report {
     pub pages: usize,
@@ -249,7 +264,18 @@ pub fn write_with(
     options: &WriteOptions,
     out: &mut dyn Write,
 ) -> Result<Report, Error> {
-    let (bytes, report) = document(scene, fonts, options)?;
+    write_with_objects(scene, fonts, options, &[], out)
+}
+
+/// Like [`write_with`], plus raw backend objects created by `\pdfobj`.
+pub fn write_with_objects(
+    scene: &Scene,
+    fonts: &dyn Fonts,
+    options: &WriteOptions,
+    objects: &[PdfObject],
+    out: &mut dyn Write,
+) -> Result<Report, Error> {
+    let (bytes, report) = document(scene, fonts, options, objects)?;
     out.write_all(&bytes).map_err(|_| Error::Format)?;
     Ok(report)
 }
@@ -266,6 +292,7 @@ fn document(
     scene: &Scene,
     fonts: &dyn Fonts,
     options: &WriteOptions,
+    objects: &[PdfObject],
 ) -> Result<(Vec<u8>, Report), Error> {
     if !valid_version(options.version) {
         return Err(Error::InvalidVersion);
@@ -379,12 +406,148 @@ fn document(
     doc.set_object(pages_id, Object::Dictionary(tree));
     doc.trailer.set("Root", object::reference(catalog_id));
     doc.trailer.set("Info", object::reference(info_id));
+    let mut raw_replacements: BTreeMap<u32, Vec<u8>> = BTreeMap::new();
+    for object in objects {
+        if object.stream {
+            // Stream objects become ordinary structured streams so the
+            // writer owns `/Length` and optional compression.  Attribute
+            // tokens are accepted but not yet merged into the dictionary.
+            let _ = &object.attr;
+            object::add_stream(&mut doc, Dictionary::new(), object.data.clone())?;
+        } else {
+            let id = object::add_object(&mut doc, Object::Null)?;
+            let mut bytes = Vec::with_capacity(object.data.len() + 32);
+            bytes.extend_from_slice(format!("{} 0 obj\n", id.0).as_bytes());
+            bytes.extend_from_slice(&object.data);
+            if let Some(&last) = object.data.last() {
+                if last != b'\n' {
+                    bytes.push(b'\n');
+                }
+            }
+            bytes.extend_from_slice(b"endobj\n");
+            raw_replacements.insert(id.0, bytes);
+        }
+    }
     if options.compress {
         doc.compress();
     }
     report.objects = doc.objects.len();
     let bytes = object::save_document(&mut doc)?;
+    let bytes = if raw_replacements.is_empty() {
+        bytes
+    } else {
+        splice_raw_objects(bytes, &raw_replacements)?
+    };
     Ok((bytes, report))
+}
+
+/// Replace placeholder objects in a serialized PDF and rebuild its classic
+/// cross-reference table.  Raw objects may contain arbitrary bytes (a file
+/// copied into a `/pdfobj file` has no dictionary wrapper), which the
+/// structured object model cannot represent.
+fn splice_raw_objects(
+    pdf: Vec<u8>,
+    replacements: &BTreeMap<u32, Vec<u8>>,
+) -> Result<Vec<u8>, Error> {
+    let mut xref_at = None;
+    if pdf.len() >= 5 {
+        for at in (0..=pdf.len() - 5).rev() {
+            if &pdf[at..at + 5] == b"xref\n" && (at == 0 || pdf[at - 1] == b'\n') {
+                xref_at = Some(at);
+                break;
+            }
+        }
+    }
+    let xref_at = xref_at.ok_or(Error::Format)?;
+    let mut at = xref_at + 5;
+    let mut entries: BTreeMap<u32, (u32, u16, u8)> = BTreeMap::new();
+    let trailer_at;
+    loop {
+        let line_end = pdf[at..]
+            .iter()
+            .position(|&byte| byte == b'\n')
+            .map(|offset| at + offset)
+            .ok_or(Error::Format)?;
+        let line = std::str::from_utf8(&pdf[at..line_end]).map_err(|_| Error::Format)?;
+        at = line_end + 1;
+        if line == "trailer" {
+            trailer_at = at;
+            break;
+        }
+        let mut words = line.split_whitespace();
+        let first: u32 = words
+            .next()
+            .ok_or(Error::Format)?
+            .parse()
+            .map_err(|_| Error::Format)?;
+        let count: u32 = words
+            .next()
+            .ok_or(Error::Format)?
+            .parse()
+            .map_err(|_| Error::Format)?;
+        for index in 0..count {
+            let entry = pdf.get(at..at + 20).ok_or(Error::Format)?;
+            let offset: u32 = std::str::from_utf8(&entry[..10])
+                .map_err(|_| Error::Format)?
+                .trim()
+                .parse()
+                .map_err(|_| Error::Format)?;
+            let generation: u16 = std::str::from_utf8(&entry[11..16])
+                .map_err(|_| Error::Format)?
+                .trim()
+                .parse()
+                .map_err(|_| Error::Format)?;
+            entries.insert(first + index, (offset, generation, entry[17]));
+            at += 20;
+        }
+    }
+    let startxref_at = pdf[trailer_at..]
+        .windows(10)
+        .position(|window| window == b"startxref\n")
+        .map(|offset| trailer_at + offset)
+        .ok_or(Error::Format)?;
+    let trailer = &pdf[trailer_at..startxref_at];
+
+    let mut in_use: Vec<(u32, usize)> = entries
+        .iter()
+        .filter(|(_, (_, _, kind))| *kind == b'n')
+        .map(|(&id, &(offset, _, _))| (id, offset as usize))
+        .collect();
+    in_use.sort_by_key(|&(_, offset)| offset);
+    let first = in_use.first().map(|&(_, offset)| offset).unwrap_or(xref_at);
+    let mut out = pdf[..first].to_vec();
+    let mut offsets: BTreeMap<u32, u32> = BTreeMap::new();
+    for (index, &(id, start)) in in_use.iter().enumerate() {
+        let end = in_use
+            .get(index + 1)
+            .map_or(xref_at, |&(_, next)| next);
+        let slice = pdf.get(start..end).ok_or(Error::Format)?;
+        offsets.insert(id, u32::try_from(out.len()).map_err(|_| Error::Format)?);
+        match replacements.get(&id) {
+            Some(replacement) => out.extend_from_slice(replacement),
+            None => out.extend_from_slice(slice),
+        }
+    }
+    let xref_start = u32::try_from(out.len()).map_err(|_| Error::Format)?;
+    let max_id = entries.keys().next_back().copied().unwrap_or(0);
+    out.extend_from_slice(b"xref\n");
+    out.extend_from_slice(format!("0 {}\n", max_id + 1).as_bytes());
+    out.extend_from_slice(b"0000000000 65535 f \n");
+    for id in 1..=max_id {
+        let (_, generation, kind) = entries.get(&id).copied().unwrap_or((0, 65535, b'f'));
+        if kind == b'n' {
+            let offset = offsets.get(&id).copied().unwrap_or(0);
+            out.extend_from_slice(
+                format!("{offset:010} {generation:05} n \n").as_bytes(),
+            );
+        } else {
+            out.extend_from_slice(b"0000000000 65535 f \n");
+        }
+    }
+    out.extend_from_slice(b"trailer\n");
+    out.extend_from_slice(trailer);
+    out.extend_from_slice(format!("startxref\n{xref_start}\n%%EOF").as_bytes());
+    Ok(out)
 }
 
 fn validate_page(page: usize, pages: usize) -> Result<(), Error> {

@@ -36,10 +36,16 @@ ALLOWED = {
     # L3: native words set by the shaper, over the OpenType reader.
     "prelum-shape": {"prelum-box", "prelum-font", "prelum-font-otf"},
     "prelum-box": {"prelum-input"},
-    "prelum-par": {"prelum-box", "prelum-font-tfm", "prelum-hyphen"},
+    "prelum-par": {"prelum-box", "prelum-input", "prelum-font-tfm", "prelum-hyphen"},
     # The standalone math crate: the base libraries, and the line breaker only
     # behind `text-mode`.
-    "prelum-math": {"prelum-box", "prelum-font", "prelum-font-tfm", "prelum-par"},
+    "prelum-math": {
+        "prelum-box",
+        "prelum-input",
+        "prelum-font",
+        "prelum-font-tfm",
+        "prelum-par",
+    },
     "prelum-scene": {"prelum-box", "prelum-input"},
     "prelum-dvi": {"prelum-box"},
     "prelum-woff2": {"prelum-type1"},

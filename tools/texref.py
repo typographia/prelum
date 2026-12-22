@@ -212,7 +212,11 @@ _LINE_RULES = [
     (re.compile(r"\bline \d+"), "line ..."),
 ]
 # l3build's path pattern: a path ending in a file name with an extension is
-# folded to `../name` (see build.lua/l3build-check.lua).
+# folded to `../name` (see build.lua/l3build-check.lua).  l3build's own log
+# shows the test's work-directory files as `./name` (normalized to `name`)
+# and dependency/system files through absolute paths (`../name`).  Prelum's
+# engine logs every `--input-dir` file as `./name`, so the harness supplies
+# the external (dependency/texmf) file names to restore that distinction.
 _PATH_PATTERN = r"[A-Za-z0-9_]*:?/[^ <>]*/([^/()]*\.[A-Za-z0-9_]+)"
 _PATH_RULES = [
     (re.compile(r"\(" + _PATH_PATTERN), r"(../\1"),
@@ -224,6 +228,26 @@ _PATH_RULES = [
     (re.compile(r'Root cache directory is "' + _PATH_PATTERN + r'"'),
      r'Root cache directory is ".../\1"'),
 ]
+_EXTERNAL_OPEN = re.compile(r"\(([^\s()<>\\/]+)")
+_EXTERNAL_IMAGE = re.compile(r"<([^\s<>\\/]+)>")
+
+
+def _mark_external_paths(line: str, external_names: set[str]) -> str:
+    """Fold bare file opens of external input files to l3build's `../name`."""
+    if not external_names:
+        return line
+
+    def open_replacement(match: re.Match) -> str:
+        name = match.group(1)
+        return f"(../{name}" if name in external_names else match.group(0)
+
+    def image_replacement(match: re.Match) -> str:
+        name = match.group(1)
+        return f"<../{name}>" if name in external_names else match.group(0)
+
+    line = _EXTERNAL_OPEN.sub(open_replacement, line)
+    line = _EXTERNAL_IMAGE.sub(image_replacement, line)
+    return line
 _XETEX_SPECIAL = re.compile(r"^\.+\\XeTeX.{0,3}file")
 _ENC_PATH = re.compile(r"\{" + _PATH_PATTERN + r"\}")
 _FD_LINE = re.compile(r"^ *\([./\w]+\.fd[^)]*$")
@@ -296,6 +320,7 @@ def normalize_transcript(
     text: str,
     *,
     paths: list | tuple = (),
+    external_names: list | tuple | set | frozenset = (),
     max_print_line: int | None = MAX_PRINT_LINE,
 ) -> str:
     """A transcript reduced to the behavior the suites compare.
@@ -309,8 +334,12 @@ def normalize_transcript(
     normalizer): `OMIT`/`TIMO` blocks are skipped, `.fd` trace blocks are
     dropped, `l.<N> ` becomes `l. ...`, wrapped lines are joined at
     `max_print_line`, and register allocations/box dumps are masked.
+    `external_names` lists files resolved from external input directories
+    (texmf/dependencies); Prelum logs those as `./name`, while l3build logs
+    their absolute paths and normalizes them to `../name`.
     """
     text = text.replace("\r\n", "\n").replace("\r", "\n")
+    external = {str(name) for name in external_names if name}
     stripped = set()
     for path in paths:
         if not path:
@@ -351,6 +380,7 @@ def normalize_transcript(
         line = line.replace("(./", "(").replace("(.\\", "(")
         for pattern, replacement in _PATH_RULES:
             line = pattern.sub(replacement, line)
+        line = _mark_external_paths(line, external)
         if _XETEX_SPECIAL.match(line):
             path_re = re.compile(_PATH_PATTERN)
             line = path_re.sub(r"../\1", line)

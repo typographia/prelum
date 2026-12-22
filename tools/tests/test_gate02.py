@@ -6,6 +6,7 @@ import pathlib
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 TOOLS = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(TOOLS))
@@ -37,8 +38,13 @@ class Args:
         self.fuzz_count = 2
         self.xdv_mode = "both"
         self.renderer = None
+        self.dpi = None
+        self.log_mode = None
+        self.latex_lab_config = []
         self.no_build_format = False
         self.timeout = 10.0
+        self.build_timeout = None
+        self.run_timeout = None
         for key, value in overrides.items():
             setattr(self, key, value)
 
@@ -130,6 +136,61 @@ class EntriesTest(unittest.TestCase):
                 baseline,
                 str(pathlib.Path(tmp).resolve() / "images.baseline"),
             )
+
+    def test_latex_lab_config_override_replaces_defaults(self):
+        entries = {
+            entry.id: entry
+            for entry in g02.build_entries(
+                Args(latex_lab_config=["config-OR,config-toc", "config-title"])
+            )
+        }
+        command = entries["bundle:latex-lab"].command
+        configs = [
+            command[index + 1]
+            for index, value in enumerate(command)
+            if value == "--config"
+        ]
+        self.assertEqual(configs, ["config-OR", "config-toc", "config-title"])
+        self.assertNotIn("build", configs)
+        firstaid = entries["bundle:firstaid"].command
+        self.assertIn("config-TU", firstaid)
+        self.assertEqual(g02.split_values(["a,b", "b", "c"]), ["a", "b", "c"])
+
+    def test_runner_timeouts_dpi_and_log_mode_are_forwarded(self):
+        entries = {
+            entry.id: entry
+            for entry in g02.build_entries(
+                Args(
+                    run_timeout=15.5,
+                    build_timeout=120,
+                    dpi=150,
+                    log_mode="full",
+                    cli="target/release/prelum",
+                    work="/tmp/gate02-work",
+                )
+            )
+        }
+        lab = entries["bundle:latex-lab"].command
+        self.assertEqual(lab[lab.index("--run-timeout") + 1], "15.5")
+        self.assertEqual(lab[lab.index("--build-timeout") + 1], "120")
+        for ident in ("j2-trip-dvi", "j7-pdf-oracle", "j9-luatex-corpus", "j10-xdv-parity", "j11-images", "j12-shaping", "j13-incremental-replay"):
+            command = entries[ident].command
+            self.assertEqual(command[command.index("--timeout") + 1], "15.5", ident)
+        for ident in ("j7-pdf-oracle", "j10-xdv-parity"):
+            command = entries[ident].command
+            self.assertEqual(command[command.index("--dpi") + 1], "150", ident)
+        shaping = entries["j12-shaping"].command
+        self.assertEqual(shaping[shaping.index("--log-mode") + 1], "full")
+
+    def test_runner_options_are_absent_by_default(self):
+        entries = {entry.id: entry for entry in g02.build_entries(Args())}
+        for ident in ("bundle:firstaid", "bundle:latex-lab", "j2-trip-dvi", "j7-pdf-oracle", "j12-shaping"):
+            command = entries[ident].command
+            self.assertNotIn("--run-timeout", command, ident)
+            self.assertNotIn("--build-timeout", command, ident)
+            self.assertNotIn("--timeout", command, ident)
+        self.assertNotIn("--dpi", entries["j7-pdf-oracle"].command)
+        self.assertNotIn("--log-mode", entries["j12-shaping"].command)
 
     def test_lua_entries_probe_for_the_feature(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -245,6 +306,58 @@ class ClassifyTest(unittest.TestCase):
             code = g02.main(["--only", "missing-id"])
         self.assertEqual(code, 1)
         self.assertIn("unknown gate id", err.getvalue())
+
+    def test_strict_skips_rejects_skip_lines_inside_a_passing_entry(self):
+        results = [
+            g02.Result(
+                "demo",
+                "demo",
+                "PASS",
+                ("cmd",),
+                0,
+                "ok (1 skipped)",
+                ("SKIP missing luatex format",),
+            )
+        ]
+        report = g02.build_report(results)
+        self.assertEqual(report["summary"]["passed"], 1)
+        self.assertEqual(report["summary"]["skipped"], 0)
+        self.assertEqual(len(results[0].skips), 1)
+        entry = self.entry(
+            command=(
+                sys.executable,
+                "-c",
+                "print('SKIP missing thing'); print('ok   done')",
+            )
+        )
+        result = g02.run_entry(entry, 10.0)
+        self.assertEqual(result.status, "PASS")
+        self.assertEqual(result.skips, ("SKIP missing thing",))
+
+    def test_main_rejects_non_positive_timeouts(self):
+        for option in ("--timeout", "--build-timeout", "--run-timeout", "--dpi"):
+            with contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as caught:
+                    g02.main(["--only", "j2-trip-dvi", option, "0"])
+            self.assertEqual(caught.exception.code, 2)
+
+    def test_main_strict_skips_fails_on_inner_skip_line(self):
+        entry = g02.Entry(
+            "demo",
+            "demo",
+            (
+                sys.executable,
+                "-c",
+                "print('SKIP missing luatex'); print('ok   done')",
+            ),
+        )
+        stream = io.StringIO()
+        with mock.patch.object(g02, "build_entries", return_value=[entry]):
+            with contextlib.redirect_stdout(stream):
+                code = g02.main(["--only", "demo", "--strict-skips"])
+        self.assertEqual(code, 1)
+        self.assertIn("PASS  demo", stream.getvalue())
+        self.assertIn("--strict-skips", stream.getvalue())
 
 
 class CyrillicFormatTest(unittest.TestCase):

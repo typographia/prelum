@@ -855,6 +855,7 @@ dependencies = [
  "prelum-box",
  "prelum-font",
  "prelum-font-tfm",
+ "prelum-input",
  "prelum-par",
 ]
 
@@ -865,6 +866,7 @@ dependencies = [
  "prelum-box",
  "prelum-font-tfm",
  "prelum-hyphen",
+ "prelum-input",
  "rayon",
 ]
 

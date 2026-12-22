@@ -32,7 +32,9 @@ Usage:
                              [--config NAME ...] [--file NAME ...]
                              [--limit N] [--jobs N] [--list] [--record]
                              [--baseline PATH] [--luatex]
-                             [--timeout SECONDS] [--no-build-format]
+                             [--timeout SECONDS] [--build-timeout SECONDS]
+                             [--run-timeout SECONDS] [--no-build-format]
+                             [--pdflatex-format auto|on|off]
 """
 
 from __future__ import annotations
@@ -112,6 +114,21 @@ LUA_DEFAULTS = {
 }
 # Standard TeX Live TFM roots for generic font discovery (see texref.py).
 TFM_ROOTS = texref.TFM_ROOTS
+# Directories of the reference `texmf/tex` tree that hold files which are not
+# generated into `latex_dir`: l3kernel/l3packages, latexconfig, tex-ini-files
+# and the pdfmanagement/tagpdf/graphics-def/mwe support trees.  l3build finds
+# these through its local texmf tree, so their log paths normalize to `../`.
+TEX_INPUT_RELS = (
+    "latex/l3kernel",
+    "latex/l3packages",
+    "latex/latexconfig",
+    "generic/tex-ini-files",
+    "latex/pdfmanagement",
+    "latex/tagpdf",
+    "latex/graphics-def",
+    "latex/mwe",
+    "generic/unicode-data",
+)
 
 
 class ConfigError(Exception):
@@ -473,25 +490,50 @@ def ensure_latex_dir(latex_dir: pathlib.Path) -> bool:
     return (latex_dir / "latex.ltx").exists()
 
 
-def latex_inputs(latex_dir: pathlib.Path, work: pathlib.Path, extra: list[pathlib.Path]) -> list[pathlib.Path]:
-    dirs = [work, latex_dir]
-    for rel in (
-        "latex/l3kernel",
-        "latex/l3packages",
-        "latex/latexconfig",
-        "latex/pdfmanagement",
-        "latex/tagpdf",
-        "latex/graphics-def",
-        "latex/mwe",
-        "generic/unicode-data",
-    ):
+def latex_external_dirs() -> list[pathlib.Path]:
+    """The reference-tree input directories outside the generated tree."""
+    dirs = []
+    for rel in TEX_INPUT_RELS:
         candidate = TEX_SRC / rel
         if candidate.is_dir():
             dirs.append(candidate)
+    return dirs
+
+
+def latex_inputs(latex_dir: pathlib.Path, work: pathlib.Path, extra: list[pathlib.Path]) -> list[pathlib.Path]:
+    dirs = [work, latex_dir]
+    dirs.extend(latex_external_dirs())
     for candidate in extra:
         if candidate.is_dir() and candidate not in dirs:
             dirs.append(candidate)
     return dirs
+
+
+def file_names_in(directories: list[pathlib.Path] | tuple) -> set[str]:
+    """Top-level file names in the directories the engine searches."""
+    names: set[str] = set()
+    for directory in directories:
+        path = pathlib.Path(directory)
+        if not path.is_dir():
+            continue
+        for entry in path.iterdir():
+            if entry.is_file():
+                names.add(entry.name)
+    return names
+
+
+def external_file_names(
+    external_dirs: list[pathlib.Path] | tuple,
+    local_dirs: list[pathlib.Path] | tuple,
+) -> frozenset[str]:
+    """Files found only in external input dirs (l3build's `../` paths).
+
+    Files that also exist in the generated/local tree or the test work
+    directory win in the search order and are logged without a prefix, as
+    l3build copies its local files into the test directory.
+    """
+    local = file_names_in(local_dirs)
+    return frozenset(file_names_in(external_dirs) - local)
 
 
 def prepare_format_work(work: pathlib.Path) -> None:
@@ -553,6 +595,83 @@ def format_is_current(
     return True
 
 
+def use_pdflatex_format(mode: str, bundle_names: list[str] | tuple[str, ...]) -> bool:
+    """Whether the pdftex format should load pdftexconfig before latex.ltx.
+
+    `auto` enables the pdflatex format convention for opt-in bundles (the
+    reference `pdflatex` runs) while leaving the default base/required suite
+    on the harness's historical bare-latex.ltx format until the engine
+    provides the pdfTeX primitives (notably `\\pdfmapfile`) that the
+    `pdfoutput=1` path needs.
+    """
+    if mode == "on":
+        return True
+    if mode == "off":
+        return False
+    if mode != "auto":
+        raise ValueError(f"unknown pdflatex-format mode: {mode}")
+    return bool(bundle_names) and all(
+        name not in DEFAULT_BUNDLES for name in bundle_names
+    )
+
+
+def format_source(
+    latex_dir: pathlib.Path,
+    work: pathlib.Path,
+    personality: str = "pdftex",
+    *,
+    pdflatex: bool = True,
+) -> pathlib.Path:
+    """The ini source a reference engine loads for this personality.
+
+    l3build's pdftex tests run the reference `pdflatex` format, which inputs
+    `pdftexconfig.tex` (PDF output mode, A4 paper) before `latex.ltx`; the
+    `.tlg` transcripts therefore select `l3backend-pdftex.def` and the PDF
+    primitives.  Building the format from bare `latex.ltx` starts in DVI mode
+    and selects the dvips backend instead.  XeTeX and LuaTeX formats input
+    `latex.ltx` directly.
+    """
+    latex = latex_dir / "latex.ltx"
+    if (
+        not pdflatex
+        or ENGINE_PERSONALITY.get(personality, personality) != "pdftex"
+    ):
+        return latex
+    config = TEX_SRC / "generic" / "tex-ini-files" / "pdftexconfig.tex"
+    if not config.is_file():
+        return latex
+    work.mkdir(parents=True, exist_ok=True)
+    target = work / "pdftexconfig.tex"
+    if not target.exists() or target.read_bytes() != config.read_bytes():
+        shutil.copyfile(config, target)
+    wrapper = work / "pdflatex.ini"
+    content = (
+        "% generated from pdftexconfig.tex + latex.ltx\n"
+        "\\input pdftexconfig.tex\n"
+        "\\input latex.ltx\n"
+        "\\endinput\n"
+    )
+    if not wrapper.exists() or wrapper.read_text(encoding="ascii") != content:
+        wrapper.write_text(content, encoding="ascii")
+    return wrapper
+
+
+def format_dependencies(
+    latex_dir: pathlib.Path,
+    work: pathlib.Path,
+    personality: str,
+    binary: pathlib.Path,
+    *,
+    pdflatex: bool = True,
+) -> list[pathlib.Path]:
+    """Files whose timestamps make a cached format stale."""
+    source = format_source(latex_dir, work, personality, pdflatex=pdflatex)
+    sources = [latex_dir / "latex.ltx", binary]
+    if source != latex_dir / "latex.ltx":
+        sources.extend([source, work / "pdftexconfig.tex"])
+    return sources
+
+
 def build_format(
     binary: pathlib.Path,
     latex_dir: pathlib.Path,
@@ -561,9 +680,12 @@ def build_format(
     fonts: list[pathlib.Path],
     timeout: float | None,
     personality: str = "pdftex",
+    *,
+    pdflatex: bool = True,
 ) -> tuple[bool, str]:
     name = ENGINE_PERSONALITY.get(personality, personality)
     prepare_format_work(work)
+    source = format_source(latex_dir, work, name, pdflatex=pdflatex)
     fmt = format_path(work, name)
     try:
         fmt.unlink()
@@ -576,7 +698,7 @@ def build_format(
         args += ["--personality", name]
     args += [
         "-ini",
-        str(latex_dir / "latex.ltx"),
+        str(source),
         "--output-directory",
         str(work),
         "--jobname",
@@ -647,6 +769,8 @@ def compare_log(
     expected_path: pathlib.Path,
     work: pathlib.Path,
     paths: list[pathlib.Path],
+    *,
+    external_names: list | tuple | set | frozenset = (),
 ) -> tuple[bool, str]:
     if "START-TEST-LOG" not in log_text:
         return False, "the log has no START-TEST-LOG marker"
@@ -655,7 +779,11 @@ def compare_log(
     expected = texref.extract_test_body(
         expected_path.read_text(encoding="utf-8", errors="replace")
     )
-    ours = texref.normalize_transcript(texref.extract_test_body(log_text), paths=paths)
+    ours = texref.normalize_transcript(
+        texref.extract_test_body(log_text),
+        paths=paths,
+        external_names=external_names,
+    )
     want = texref.normalize_transcript(expected)
     if ours != want:
         return False, texref.first_difference(ours, want)
@@ -674,6 +802,7 @@ def run_case(
     fonts: list[pathlib.Path],
     checkruns: int,
     timeout: float | None,
+    external_names: list | tuple | set | frozenset = (),
 ) -> tuple[str, str | None]:
     ident, label, config, stem, engine = case
     work = tests_root / label / config / stem / engine
@@ -714,10 +843,27 @@ def run_case(
     expected = testdir / f"{stem}.{engine}.tlg"
     if not expected.exists():
         expected = testdir / f"{stem}.tlg"
-    passed, reason = compare_log(log_text, expected, work, [work, *inputs])
+    passed, reason = compare_log(
+        log_text,
+        expected,
+        work,
+        [work, *inputs],
+        external_names=external_names,
+    )
     if passed:
         return ident, None
     return ident, reason
+
+
+def timeout_settings(args) -> tuple[float, float]:
+    """(format build timeout, per-run timeout) with the legacy fallback."""
+    build_timeout = (
+        args.build_timeout if args.build_timeout is not None else args.timeout
+    )
+    run_timeout = (
+        args.run_timeout if args.run_timeout is not None else args.timeout
+    )
+    return build_timeout, run_timeout
 
 
 def main() -> int:
@@ -734,8 +880,17 @@ def main() -> int:
     # The real-font `latex.fmt` build is one long run over 800 kB of
     # docstrip output: it takes about three minutes on a loaded Windows host,
     # so the default is a hang guard, not a performance budget.  --timeout
-    # still sets an exact value.
+    # still sets an exact value; --build-timeout/--run-timeout bound the
+    # format build and each test run separately for surveyed runs.
     parser.add_argument("--timeout", type=float, default=300.0)
+    parser.add_argument("--build-timeout", type=float, default=None)
+    parser.add_argument("--run-timeout", type=float, default=None)
+    parser.add_argument(
+        "--pdflatex-format",
+        choices=["auto", "on", "off"],
+        default="auto",
+        help="load pdftexconfig before latex.ltx for pdftex (default: auto for opt-in bundles)",
+    )
     parser.add_argument("--list", action="store_true")
     parser.add_argument("--record", action="store_true")
     parser.add_argument(
@@ -755,11 +910,17 @@ def main() -> int:
         help="do not ask kpsewhich for referenced packages",
     )
     args = parser.parse_args()
+    for name in ("timeout", "build_timeout", "run_timeout"):
+        value = getattr(args, name)
+        if value is not None and value <= 0:
+            parser.error(f"--{name.replace('_', '-')} must be positive")
+    build_timeout, run_timeout = timeout_settings(args)
 
     if not BASE.is_dir():
         return texref.skip(f"no LaTeX reference tree at {BASE}")
 
     bundle_names = args.bundle or list(DEFAULT_BUNDLES)
+    pdflatex_format = use_pdflatex_format(args.pdflatex_format, bundle_names)
     wanted_files = set()
     for value in args.file:
         wanted_files.update(part for part in value.split(",") if part)
@@ -836,7 +997,6 @@ def main() -> int:
         personality = ENGINE_PERSONALITY[engine]
         if personality not in required_personalities:
             required_personalities.append(personality)
-    sources = [latex_dir / "latex.ltx", binary]
     formats = {}
     for personality in required_personalities:
         fmt = format_path(work, personality)
@@ -846,7 +1006,17 @@ def main() -> int:
             if fmt.exists():
                 formats[personality] = fmt
                 continue
-        elif format_is_current(fmt, personality, sources):
+        elif format_is_current(
+            fmt,
+            personality,
+            format_dependencies(
+                latex_dir,
+                work,
+                personality,
+                binary,
+                pdflatex=pdflatex_format,
+            ),
+        ):
             formats[personality] = fmt
             continue
         base_inputs = latex_inputs(latex_dir, work, [SUPPORT])
@@ -856,8 +1026,9 @@ def main() -> int:
             work,
             base_inputs,
             fonts,
-            args.timeout,
+            build_timeout,
             personality=personality,
+            pdflatex=pdflatex_format,
         )
         if not built:
             return texref.fail(reason)
@@ -893,12 +1064,39 @@ def main() -> int:
         extra = [support, testdir, SUPPORT, bundle_dir]
         extra.extend(system_dirs.get((label, config, stem), []))
         inputs = latex_inputs(latex_dir, work, extra)
+        external_dirs = [*latex_external_dirs(), *system_dirs.get((label, config, stem), [])]
+        external_names = external_file_names(
+            external_dirs,
+            [work, latex_dir, support, testdir, SUPPORT, bundle_dir],
+        )
         jobs.append(
-            (ident, label, config, stem, engine, testdir, support, inputs, checkruns)
+            (
+                ident,
+                label,
+                config,
+                stem,
+                engine,
+                testdir,
+                support,
+                inputs,
+                checkruns,
+                external_names,
+            )
         )
 
     def run_job(job):
-        ident, label, config, stem, engine, testdir, support, inputs, checkruns = job
+        (
+            ident,
+            label,
+            config,
+            stem,
+            engine,
+            testdir,
+            support,
+            inputs,
+            checkruns,
+            external_names,
+        ) = job
         personality = ENGINE_PERSONALITY[engine]
         return run_case(
             (ident, label, config, stem, engine),
@@ -910,7 +1108,8 @@ def main() -> int:
             inputs=inputs,
             fonts=fonts,
             checkruns=checkruns,
-            timeout=args.timeout,
+            timeout=run_timeout,
+            external_names=external_names,
         )
 
     results = []

@@ -180,6 +180,26 @@ class NormalizeTest(unittest.TestCase):
             ".\\XeTeXpicfile ../foo.png",
         )
 
+    def test_external_input_names_get_l3build_parent_prefix(self):
+        text = (
+            "(./pdfmanagement-init.sty\n"
+            "(./local.sty) (./tagpdf.sty\n"
+            "(../already.sty\n"
+            "<image.png>\n"
+        )
+        external = ["pdfmanagement-init.sty", "tagpdf.sty", "already.sty", "image.png"]
+        self.assertEqual(
+            texref.normalize_transcript(text, external_names=external),
+            "(../pdfmanagement-init.sty\n"
+            "(local.sty) (../tagpdf.sty\n"
+            "(../already.sty\n"
+            "<../image.png>",
+        )
+        self.assertEqual(
+            texref.normalize_transcript("(./pdfmanagement-init.sty\n"),
+            "(pdfmanagement-init.sty",
+        )
+
     def test_control_characters_become_caret_notation(self):
         text = "a\x01b\x7f\n"
         self.assertEqual(texref.normalize_transcript(text), "a^^Ab^^?")

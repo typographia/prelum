@@ -159,6 +159,32 @@ incremental cache/diff code yet.
   make `Interpreter::tokens` capture opt-in; remove/record host clock use
   (`chrono::Local`, `SystemTime::now`, `Instant`) per ARCH-TODO §4/§17.
   Gate: two renders in one process byte-identical (`cmp`), existing gates.
+  *Status 2026-12-22 (partial trace/hot-path cleanup):* cached
+  `PRELUM_TRACE_SCAN`/`PRELUM_TRACE_EXPANSION`/`PRELUM_TRACE_GROUPS`/
+  `PRELUM_TIMING` behind `OnceLock` flags; scan diagnostics test the
+  `scan_trace` field instead of re-reading the environment; group trace only
+  formats `Group` debug text when group tracing is enabled; removed duplicate
+  `trace_files()` immediately before `absorb()` (which already flushes).
+  Verified: `prelum-expand` unit 7 + interp 112 + latex02 21 + tracing 23,
+  clippy `-D warnings` for expand/format. Remaining: `Interpreter::tokens`
+  capture opt-in, host clock use, and any further hot-path cleanup.
+  *Status 2026-12-22 (token capture opt-in):* `Interpreter` now has a
+  `capture_tokens: bool` defaulting to false; `tokens()` is empty until
+  callers invoke `capture_tokens()`. Token tests in 14 suites opt in through
+  their helpers; new `token_capture_is_opt_in` proves both states. The full
+  `prelum-expand` release suite passes (all targets). Remaining: host clock
+  use (`SystemTime::now`/`Instant`/`chrono::Local` audit/record) and any
+  further hot-path cleanup.
+  *Status 2026-12-22 (host-clock audit):* `pdf_date` now formats file times
+  in explicit UTC (`+00'00'`), and `prelum-expand` drops chrono's `clock`
+  feature so no local-time/C-clock API is compiled in; the timer base is a
+  lazy `Option<Instant>` created only on `\pdfresettimer`/first
+  `\pdfelapsedtime` read (fresh engine reads 0), and the `run()` timing mark
+  is only created when `PRELUM_TIMING` is on, so normal runs create no
+  `Instant`. Remaining host clock read: the lazy default seed for
+  `\pdfuniformdeviate`/`\pdfsetrandomseed` when a document never sets a seed
+  (an explicit primitive request; Lua clock reads are already recorded).
+  Verified: `etex_files` 10 tests, clippy `-D warnings`, locked wasm32 check.
 - [x] **PERF-03 — Remove TFM deep clone per word.**
   Share TFM metrics (`Arc<Tfm>`/shared header + size/letterspace overlay) in
   `prelum-font-tfm`/`prelum-expand`; stop cloning `FontMetrics` in
@@ -606,6 +632,19 @@ incremental cache/diff code yet.
   cache so warm/cold parity cannot silently skip computation and now counts
   positive-capacity misses too (10 memo tests).  Remaining: wire digest-keyed
   kernels in par/math/scene/writers and emit warm/cold report.
+  *Status 2026-12-22 (par/math Tier 1):* `prelum-par` gained
+  `par_job_digest`/`ParMemo` keyed by a canonical length-prefixed SHA-256 of
+  every node, param, shape, looseness, LR state, hyphenator table and caller
+  context digest (12 tests: hits, edits, eviction, capacity-0 cold parity,
+  semantic-key completeness); `prelum-math` gained `math_list_digest`/
+  `formula_digest`/`MathMemo` over `mlist_to_hlist_with` with additive
+  `MathFonts::cache_key` (`Option<Digest>`, default `None` => explicit cold
+  fallback; 10 tests).  Both use bounded `prelum_input::Memo`, no globals or
+  clocks; capacity-0 computes every call; `tools/check-layers.py` allows the
+  new `prelum-input` edges.  Verified input/par/math release tests (42 test
+  binaries), clippy/wasm, fuzz seeds 5/8/12/15 = 0/100, layer check 0.
+  Remaining: scene/writers/font-subset kernels, engine `EqtbFonts` cache key,
+  and CLI hit-rate/edit-latency report.
 - [ ] **INC-04 — Vertical profile + pure page break + page records.**
   Extract `VProf` reduction and pure page-builder loop from `prelum-expand`,
   separate effectful output finishing; keep page list for DVI parity.  Gate:
@@ -792,6 +831,15 @@ incremental cache/diff code yet.
   shrank by 6 (258 gaps; exits 0).  `github-0424`/hook transcripts now fail
   only on `<recently read> }` error context, tracked in LATEX-04.  Remaining:
   partokenname persistence in formats and full hook-test parity.
+  *Status 2026-12-22 (partoken format persistence):* format VERSION 16 writes
+  `Expander::partoken()` (`\partokenname`'s global setting) in scalars after
+  the interaction mode and restores it after validating the control sequence
+  against the loaded interner; `Expander::set_partoken` restores it on load.
+  New `rule_success_partokenname_travels_in_the_format` dumps under INITEX
+  with `\_par` and confirms a loaded engine emits `_par` at a blank line.
+  Verified: `cargo test --release -p prelum-format` (26 pass), `-p
+  prelum-expand --test latex02` (21 pass), `--test interp` (112 pass), clippy
+  `-D warnings` for both crates. Remaining: full hook-test parity.
 - [x] **LATEX-03 — Multi-class e-TeX marks.**
   Per-class mark storage/query (`\marks<n>`, `\topmarks`/`\firstmarks`/
   `\botmarks`/`\splitfirstmarks`/`\splitbotmarks`), page-builder and `\vsplit`
@@ -1733,6 +1781,22 @@ incremental cache/diff code yet.
   native math/glyph-id runs are not reverse-cmap'ed to `<text>` (they use
   outlines but the face is still embedded); `unicode-math` format/LATEX
   residuals and C1/C2/C3/C7 gates keep XETEX-01 open.
+  *Status 2026-12-22 (CID-CFF/Type1/WOFF2 fixes):* `prelum-font-otf` now
+  parses CID-keyed CFF `FDArray`/`FDSelect` (formats 0/3) per-FD private
+  subrs/widths (Noto CJK `A`/`a`/`雪` render instead of subroutine index
+  error), matches XeTeX native parameters (`post.italicAngle`, `OS/2`
+  sxHeight/sCapHeight, glyph `x`/`X` and hhea ascender fallbacks), bounds
+  cmap format 0 reads, and honors `SCALED_COMPONENT_OFFSET` in composites.
+  `prelum-type1` fixes `flex1` endpoint closing and `vhcurveto`/`hvcurveto`
+  optional final axis, gapped/out-of-order subr indices, `FontMatrix`
+  rounding/sign, and adds T1 Latin/Greek/math plus `uniXXXX`/`uXXXX` glyph
+  names. `prelum-woff2` emits format 12 cmap for non-BMP scalars and
+  validates `OS/2` bounds. Verified font/otf/shape/type1/woff2 release tests
+  (16 test binaries, 91 tests), clippy/wasm/layers 0, xetex-tests 1 pass/3
+  known, j12 shaping baseline unchanged. Remaining non-owned blockers:
+  `\XeTeXpicfile` BMP error path (expand interp falls back to PNG),
+  `\everyvbox` injection, `^^XX` UTF-8 assembly in lexer, and `\XeTeXOT*`
+  layout-tag wiring in expand.
 - [ ] **LUA-01 — LuaLaTeX/TU path must use built-in `prelum-lua`/piccolo.**
   Add LuaTeX to testfile engine mapping/formats (`--personality luatex
   --lua`, built with `--features lua`); implement LuaTeX primitive groups
@@ -2385,6 +2449,28 @@ incremental cache/diff code yet.
   j11-images` passes (6 passed, 4 known); a separate snapshot run of
   `j7-pdf-oracle`, `j9-lua-replay`, `j10-xdv-parity`,
   `j13-incremental-replay` and `j14-fuzz` is 5 passed / 0 failed.
+  *Status 2026-12-22 (opt-in gate follow-up):* `tools/texref.py` gained
+  `external_names` path normalization (`../name` for external texmf inputs,
+  `<name>` image paths); `tools/latex-testfiles.py` builds an opt-in
+  pdfTeX format via generated `pdflatex.ini` + `pdftexconfig.tex`
+  (`--pdflatex-format auto|on|off`, default auto for opt-in bundles),
+  tracks wrapper/config staleness, classifies external inputs per case, and
+  adds `--build-timeout`/`--run-timeout`; `tools/gate02.py` gained
+  `--latex-lab-config`, timeout forwarding, `--dpi`, `--log-mode`, and
+  strict-skips inside passing entries.  Fresh v16 format results:
+  `firstaid.baseline` 64 → 52 (66 cases, 14 passed, 52 known, 0 new);
+  bounded `latex-lab.baseline` 4 → 2 (5 cases, 3 passed, 2 known; full build
+  config 4 passed/15 failed, unrecorded new failures left visible);
+  `cyrillic` 2 cases 1 passed/1 known; `shaping` 6 cases 0 passed/3 known/
+  3 skipped.  `gate02 --only j2-trip-dvi,j7-pdf-oracle,j9-luatex-corpus,
+  j9-lua-replay,j10-xdv-parity,j13-incremental-replay,j14-fuzz` gives 6
+  passed/1 failed (J2 trip DVI command divergence at cmd 11 still open; J7
+  all three renderers 0/6,250,000 pixels; J9 luatex 1 passed/0 known; J10
+  text/rules 0 pixels; J13/J14 pass).  Tools 272 tests pass.  Remaining:
+  J2 trip DVI engine command stream, latex-lab engine/package surfaces,
+  xetex everyjob/format and `wnr10`, J12 expand `\XeTeXOT*`/unicode-math
+  blockers, plus base `build:github-0177` UTF-8 `^^XX` regression observed in
+  current tree.
 - [ ] **GATE-03 — Microtype hooks/protrusion (A7) and package PDF features.**
   Protrusion/expansion behaviour, margin kern primitives, PDF microtype
   primitives after PDF writer; microtype matrix docs + pixel compare.
@@ -2601,6 +2687,17 @@ Primitive surface at the time of writing:
   disc/whatsit nodes.  `BoxMove` grows into `NodeOp`; a write stays a copy of
   the engine's box.  Gate: `tools/pgf-vectors.py` on a `graphdrawing` corpus
   that uses `node.new` (today's corpus copies boxes only).
+  *Status 2026-12-22:* `prelum-lua/src/node.rs` now implements validated
+  `node.new` (glyph/disc/whatsit/rule/glue/kern/hlist/vlist), direct/indirect
+  field getters/setters and glue helpers, bounded scratch arena,
+  `node.copy_list` stop semantics, traversal/slide/remove/insert/setboth/free,
+  and ordered `Output::node_ops` (`NodeOp::Write { nodes }`); no-host hooks
+  remain deterministic errors.  9 new `tests/node.rs` + 89 lua-feature tests
+  pass, clippy/wasm/layers/obligations 18/18 clean.  Remaining: engine
+  expand/CLI mapping of `NodeOp` after a chunk (avoid double-applying the
+  `Host::node_write` hook), spec entity/rule if desired, and node-dependent
+  engine hooks (`dimensions`/`last_node`/properties) plus the pgf node.new
+  corpus gate.
 - [x] **`tex.setbox` / `tex.getbox`** (ARCH-TODO §1): the register protocol
   under its LuaTeX names, with the same reported moves.  Contract:
   `spec/lua.allium`, rules `ASetBoxTakesAHandle`/`AGetBoxReturnsAHandle`

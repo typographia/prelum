@@ -46,7 +46,47 @@ fn has_pdf_magic(data: &[u8]) -> bool {
 /// sources (including dangling attribute references), invalid boxes,
 /// unsupported content filters and missing objects return
 /// [`Error::InvalidImage`].
+const PAGE_MARKER: &[u8] = b"%PRELUM-PAGE:";
+
+/// Split the scene's page-selection suffix off a PDF's bytes.
+///
+/// The suffix is a trailing PDF comment the scene appends when an image op
+/// selects a page other than the first, so `Op::Image` keeps its public
+/// shape while the writer still sees the selected page.
+fn split_page(data: &[u8]) -> (&[u8], u32) {
+    let Some(stripped) = data.strip_suffix(b"\n") else {
+        return (data, 1);
+    };
+    let Some(line_start) = stripped
+        .iter()
+        .rposition(|&byte| byte == b'\n')
+        .map(|at| at + 1)
+    else {
+        return (data, 1);
+    };
+    let Some(rest) = stripped[line_start..].strip_prefix(PAGE_MARKER) else {
+        return (data, 1);
+    };
+    if line_start == 0
+        || rest.is_empty()
+        || !rest.iter().all(u8::is_ascii_digit)
+    {
+        return (data, 1);
+    }
+    let Ok(text) = std::str::from_utf8(rest) else {
+        return (data, 1);
+    };
+    let Ok(page) = text.parse::<u32>() else {
+        return (data, 1);
+    };
+    if page == 0 {
+        return (data, 1);
+    }
+    (&data[..line_start - 1], page)
+}
+
 pub(crate) fn embed_page(doc: &mut Document, data: &[u8]) -> Result<ObjectId, Error> {
+    let (data, page) = split_page(data);
     let mut lazy = match LazyDocument::open_bytes(data.to_vec()) {
         Ok(lazy) => lazy,
         Err(LopdfError::PasswordRequired)
@@ -65,7 +105,7 @@ pub(crate) fn embed_page(doc: &mut Document, data: &[u8]) -> Result<ObjectId, Er
     let page_id = lazy
         .shell()
         .get_pages()
-        .get(&1)
+        .get(&page)
         .copied()
         .ok_or(Error::InvalidImage)?;
     let source = lazy.page_document(page_id).map_err(|_| Error::InvalidImage)?;

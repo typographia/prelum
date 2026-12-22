@@ -2,9 +2,7 @@
 # One case id per line; blank lines and lines starting with # are ignored.
 # The gate fails on a failure not listed here and reports entries that now
 # pass so they are removed in the same change: this ledger may only shrink.
-# Bounded subset: required/latex-lab --config build --limit 5 (1 passed, 4 known failures).
+# Bounded subset: required/latex-lab --config build --limit 5 (3 passed, 2 known failures).
 # The full 337-case latex-lab run is still unrecorded.
 latex-lab:build:documentmetadata-latest:pdftex
-latex-lab:build:documentmetadata-support-000:pdftex
-latex-lab:build:documentmetadata-support-001:pdftex
 latex-lab:build:documentmetadata-tagging:pdftex
