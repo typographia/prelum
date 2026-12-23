@@ -275,7 +275,9 @@ rule AFileIsReadALineAtATime {
         -- At the end of the file one more read returns the empty line TeX
         -- appends to a read file, and only then is \ifeof true (read_open
         -- becomes closed, tex.web:9508, 9765), so a loop can stop on it.
-        TheEndOfTheFileEmptiesTheControlSequence(it, stream)
+        -- The endline character makes that line `\par`, matching a blank
+        -- line in the file and the `\ifx\line\par` end check in LaTeX.
+        TheEndOfTheFileReadsAsPar(it, stream)
 }
 
 rule AReadLineTakesTheLineLiterally {

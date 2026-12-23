@@ -1010,6 +1010,17 @@ incremental cache/diff code yet.
   `github-0414:pdftex`; the ledger shrank by one. Remaining: 0414 xetex is
   blocked on the `\@@data@glyphtounicode` everyjob gap (GATE-03), 0422
   transcript still differs, and 0519/clubpenalty subsets remain.
+  *Status 2026-12-23 (`\read` blank/EOF line):* `Expander::read_line` gave an
+  empty byte source for a blank line or the appended end-of-file line, so the
+  lexer never appended the endline character and stored an empty macro
+  instead of `\par`.  LaTeX's `load-unicode-data.tex` stops on
+  `\ifx\unicodedataline\storedpar`; the empty macro made `\parseunicodedataI`
+  scan the rest of `latex.ltx` (including the filehook pop tokens) as an
+  argument, producing the two-phase XeTeX format and empty file-name stack.
+  Empty reads now go through one empty line (`\par`); regression tests in
+  `crates/prelum-expand/tests/io.rs`.  A fresh `latex-xetex.fmt` build has
+  zero errors and no file-name stack pop; `build:github-0414:xetex` still
+  fails only at XeTeX native font loading (`TU/lmr/m/n/10=...`).
 - [x] **LATEX-07 — e-Trip transcript parity after ligature fix.**
   After line 94, the next gaps are kern subtype display
   (normal vs explicit: `\kern3.0` vs `\kern 3.0`, requiring a `Node::Kern`
