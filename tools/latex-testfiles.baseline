@@ -235,7 +235,6 @@ build:github-0414:xetex
 build:github-0415:xetex
 build:github-0418:xetex
 build:github-0422:pdftex
-build:github-0422:xetex
 build:github-0424:xetex
 build:github-0427:pdftex
 build:github-0427:xetex

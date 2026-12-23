@@ -1019,8 +1019,10 @@ incremental cache/diff code yet.
   argument, producing the two-phase XeTeX format and empty file-name stack.
   Empty reads now go through one empty line (`\par`); regression tests in
   `crates/prelum-expand/tests/io.rs`.  A fresh `latex-xetex.fmt` build has
-  zero errors and no file-name stack pop; `build:github-0414:xetex` still
-  fails only at XeTeX native font loading (`TU/lmr/m/n/10=...`).
+  zero errors and no file-name stack pop; `build:github-0422:xetex` now passes
+  and was removed from `tools/latex-testfiles.baseline`.
+  `build:github-0414:xetex` still fails only at XeTeX native font loading
+  (`TU/lmr/m/n/10=...`).
 - [x] **LATEX-07 — e-Trip transcript parity after ligature fix.**
   After line 94, the next gaps are kern subtype display
   (normal vs explicit: `\kern3.0` vs `\kern 3.0`, requiring a `Node::Kern`
