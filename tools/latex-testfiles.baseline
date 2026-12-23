@@ -142,7 +142,6 @@ build:github-0124:pdftex
 build:github-0124:xetex
 build:github-0168:pdftex
 build:github-0168:xetex
-build:github-0177:xetex
 build:github-0186:pdftex
 build:github-0186:xetex
 build:github-0192:pdftex

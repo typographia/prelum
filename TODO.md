@@ -1044,6 +1044,12 @@ incremental cache/diff code yet.
   12) no longer leaks the marker into `\message`; `build:github-0424:pdftex`
   and `build:github-0424:xetex` pass and the xetex ledger entry was removed.
   New regression test `rule_success_the_synthetic_eof_marker_is_hidden_after_sanitizing`.
+  *Status 2026-12-23 (`\string` of an active CS):* `\string` printed the
+  escape before an active character control sequence, so `utf8.def` read
+  `u8:` names as `u8:^^c3\^^a4` and `\MakeLowercase` reported invalid UTF-8
+  bytes under pdfTeX.  Active control sequences now print as the character
+  itself (`sprint_cs` parity); `build:github-0177:pdftex` and `xetex` pass and
+  the xetex ledger entry was removed.
 - [x] **LATEX-07 — e-Trip transcript parity after ligature fix.**
   After line 94, the next gaps are kern subtype display
   (normal vs explicit: `\kern3.0` vs `\kern 3.0`, requiring a `Node::Kern`
