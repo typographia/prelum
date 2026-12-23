@@ -1030,7 +1030,13 @@ incremental cache/diff code yet.
   `TU/lmr` default check, while `latex-testfiles` adds the standard
   `fonts/opentype` trees to `--font-dir` for native fonts.  `build:github-0414:xetex`
   now passes; removed from the ledger (along with `github-0422:xetex`).
-  Remaining targeted failure: `build:github-0422:pdftex` transcript.
+  Remaining targeted failure: `build:github-0422:pdftex` transcript.  With
+  `--pdflatex-format on` it passes (reference `pdflatex` loads
+  `pdftexconfig.tex`, so `l3backend-pdftex.def` is loaded and the test removes
+  it; the default bare-latex format loads `l3backend-dvips.def` instead,
+  which remains in `\listfiles`).  `auto` still leaves base bundles on bare
+  latex until the pdfTeX map/file primitives needed by `pdfoutput=1` are in
+  place.
 - [x] **LATEX-07 — e-Trip transcript parity after ligature fix.**
   After line 94, the next gaps are kern subtype display
   (normal vs explicit: `\kern3.0` vs `\kern 3.0`, requiring a `Node::Kern`
