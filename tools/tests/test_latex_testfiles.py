@@ -578,6 +578,32 @@ class FormatTest(unittest.TestCase):
                 [extra.resolve(), lm.resolve()],
             )
 
+    def test_font_dirs_add_opentype_roots_without_explicit_roots(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            tfm = root / "tfm"
+            otf = root / "otf"
+            tfm.mkdir()
+            otf.mkdir()
+            (otf / "lmroman10-regular.otf").write_bytes(b"otf")
+            with (
+                mock.patch.object(ltf.texref, "tfm_font_dirs", return_value=[tfm]),
+                mock.patch.object(ltf, "OPEN_TYPE_ROOTS", (str(otf),)),
+            ):
+                self.assertEqual(ltf.font_dirs([]), [tfm, otf.resolve()])
+
+    def test_format_inputs_put_support_before_generated_tree(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            latex = root / "latex"
+            work = root / "work"
+            support = root / "support"
+            for directory in (latex, work, support):
+                directory.mkdir()
+            dirs = ltf.latex_inputs(latex, work, [support], extra_first=True)
+            self.assertEqual(dirs[0], work)
+            self.assertLess(dirs.index(support), dirs.index(latex))
+
 
 class ExternalNamesTest(unittest.TestCase):
     def test_external_file_names_exclude_local_and_missing(self):

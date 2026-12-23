@@ -471,9 +471,39 @@ def cli(given: str | None) -> pathlib.Path:
     return texref.prelum_cli(given).resolve()
 
 
+OPEN_TYPE_ROOTS = (
+    "/usr/share/texlive/texmf-dist/fonts/opentype",
+    "/usr/share/texmf/fonts/opentype",
+    "/usr/local/texlive/texmf-dist/fonts/opentype",
+    "C:/msys64/ucrt64/share/texmf-dist/fonts/opentype",
+    "C:/msys64/mingw64/share/texmf-dist/fonts/opentype",
+)
+
+
 def font_dirs(given: list[str], roots=None) -> list[pathlib.Path]:
-    """TFM directories: explicit ones, else every directory holding a TFM."""
-    return texref.tfm_font_dirs(given, roots)
+    """TFM directories plus the standard OpenType program directories.
+
+    An explicit `--font-dir` replaces the search.  Without one, the
+    discovery roots are TFM directories only; XeTeX's native fonts
+    (`TU/lmr/...=[lmroman10-regular]`) live in the separate
+    `fonts/opentype` trees, so those are added here as well.
+    """
+    dirs = texref.tfm_font_dirs(given, roots)
+    if given or roots is not None:
+        return dirs
+    seen = set(dirs)
+    for root_name in OPEN_TYPE_ROOTS:
+        root = pathlib.Path(root_name)
+        if not root.is_dir():
+            continue
+        for extension in ("*.otf", "*.ttf", "*.ttc"):
+            for file in sorted(root.rglob(extension), key=str):
+                parent = file.parent.resolve()
+                if parent in seen:
+                    continue
+                seen.add(parent)
+                dirs.append(parent)
+    return dirs
 
 
 def ensure_latex_dir(latex_dir: pathlib.Path) -> bool:
@@ -500,8 +530,23 @@ def latex_external_dirs() -> list[pathlib.Path]:
     return dirs
 
 
-def latex_inputs(latex_dir: pathlib.Path, work: pathlib.Path, extra: list[pathlib.Path]) -> list[pathlib.Path]:
-    dirs = [work, latex_dir]
+def latex_inputs(
+    latex_dir: pathlib.Path,
+    work: pathlib.Path,
+    extra: list[pathlib.Path],
+    *,
+    extra_first: bool = False,
+) -> list[pathlib.Path]:
+    dirs = [work]
+    if not extra_first:
+        dirs.append(latex_dir)
+    if extra_first:
+        for candidate in extra:
+            if candidate.is_dir() and candidate not in dirs:
+                dirs.append(candidate)
+        dirs.append(latex_dir)
+        dirs.extend(latex_external_dirs())
+        return dirs
     dirs.extend(latex_external_dirs())
     for candidate in extra:
         if candidate.is_dir() and candidate not in dirs:
@@ -1019,7 +1064,7 @@ def main() -> int:
         ):
             formats[personality] = fmt
             continue
-        base_inputs = latex_inputs(latex_dir, work, [SUPPORT])
+        base_inputs = latex_inputs(latex_dir, work, [SUPPORT], extra_first=True)
         built, reason = build_format(
             binary,
             latex_dir,

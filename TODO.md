@@ -1021,8 +1021,16 @@ incremental cache/diff code yet.
   `crates/prelum-expand/tests/io.rs`.  A fresh `latex-xetex.fmt` build has
   zero errors and no file-name stack pop; `build:github-0422:xetex` now passes
   and was removed from `tools/latex-testfiles.baseline`.
-  `build:github-0414:xetex` still fails only at XeTeX native font loading
-  (`TU/lmr/m/n/10=...`).
+  *Status 2026-12-23 (XeTeX format config and native font dirs):* the
+  format build ranked the generated dummy `fonttext.cfg` ahead of the test
+  support copy in `support/`, so the XeTeX format declared `TU/lmr` and later
+  tried to load `lmroman10-regular` without an OTF search path.  Format
+  inputs now put support directories first (`extra_first=True`), letting
+  `support/fonttext.cfg` define the test's OT1/TU substitution and omit the
+  `TU/lmr` default check, while `latex-testfiles` adds the standard
+  `fonts/opentype` trees to `--font-dir` for native fonts.  `build:github-0414:xetex`
+  now passes; removed from the ledger (along with `github-0422:xetex`).
+  Remaining targeted failure: `build:github-0422:pdftex` transcript.
 - [x] **LATEX-07 — e-Trip transcript parity after ligature fix.**
   After line 94, the next gaps are kern subtype display
   (normal vs explicit: `\kern3.0` vs `\kern 3.0`, requiring a `Node::Kern`
