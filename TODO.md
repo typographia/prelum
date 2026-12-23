@@ -1037,6 +1037,13 @@ incremental cache/diff code yet.
   which remains in `\listfiles`).  `auto` still leaves base bundles on bare
   latex until the pdfTeX map/file primitives needed by `pdfoutput=1` are in
   place.
+  *Status 2026-12-23 (synthetic EOF marker):* the lexer now emits a tracked
+  source's synthetic EOF marker as the internal control sequence before
+  applying catcodes, instead of tokenizing `\prelumeofsentinelinternal` as
+  text.  `\SHOWFILE` (which sets `everyeof=\noexpand` and backslash catcode
+  12) no longer leaks the marker into `\message`; `build:github-0424:pdftex`
+  and `build:github-0424:xetex` pass and the xetex ledger entry was removed.
+  New regression test `rule_success_the_synthetic_eof_marker_is_hidden_after_sanitizing`.
 - [x] **LATEX-07 — e-Trip transcript parity after ligature fix.**
   After line 94, the next gaps are kern subtype display
   (normal vs explicit: `\kern3.0` vs `\kern 3.0`, requiring a `Node::Kern`
