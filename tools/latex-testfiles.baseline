@@ -74,8 +74,6 @@ build:github-0239:pdftex
 build:github-0239:xetex
 build:github-0252:pdftex
 build:github-0252:xetex
-build:github-0271:pdftex
-build:github-0271:xetex
 build:github-0327-rollback:xetex
 build:github-0345:pdftex
 build:github-0345:xetex
@@ -255,8 +253,6 @@ build:tlb1202:pdftex
 build:tlb1202:xetex
 build:tlb1214:pdftex
 build:tlb1214:xetex
-build:tlb1217:pdftex
-build:tlb1217:xetex
 build:tlb1233:pdftex
 build:tlb1233:xetex
 build:tlb1378:xetex
@@ -269,16 +265,10 @@ build:tlb1514:pdftex
 build:tlb1514:xetex
 build:tlb1545:pdftex
 build:tlb1545:xetex
-build:tlb1664-2015:pdftex
-build:tlb1664-2015:xetex
-build:tlb1664:pdftex
-build:tlb1664:xetex
 build:tlb1783a:xetex
 build:tlb1816:pdftex
 build:tlb1816:xetex
 build:tlb1826:xetex
-build:tlb1903:pdftex
-build:tlb1903:xetex
 build:tlb1909:pdftex
 build:tlb1909:xetex
 build:tlb2133:pdftex
@@ -431,8 +421,6 @@ tools:build:github-0106:pdftex
 tools:build:github-0106:xetex
 tools:build:github-0131:pdftex
 tools:build:github-0131:xetex
-tools:build:github-0152:pdftex
-tools:build:github-0152:xetex
 tools:build:github-0173:pdftex
 tools:build:github-0173:xetex
 tools:build:github-0190:xetex
