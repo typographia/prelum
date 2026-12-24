@@ -1098,6 +1098,13 @@ incremental cache/diff code yet.
   `\kern 0.0`).  Full default sweep now reports **1238 passed, 547 known
   failures** and removed 124 ledger entries (including both engines of
   `amsmath:github-0126` and the output-box glue-set cluster).
+  *Status 2026-12-24 (relax before boxes and ligature boundary):*
+  `scan_box` now skips `\relax` tokens as TeX does, so a rollback that turns
+  `\color@vbox` into `\relax` no longer breaks float boxes;
+  `tlb-fltrace-000` passes.  A ligature/kern instruction no longer counts as
+  a boundary hit in `set_word`, fixing the `(ligature '')` transcript;
+  `tlb-utf8-dec-cp1252-2017:pdftex` passes.  Full default sweep reports
+  **1265 passed, 520 known failures**, removing 27 ledger entries.
 - [x] **LATEX-07 — e-Trip transcript parity after ligature fix.**
   After line 94, the next gaps are kern subtype display
   (normal vs explicit: `\kern3.0` vs `\kern 3.0`, requiring a `Node::Kern`
