@@ -406,8 +406,10 @@ rule AnEqNoNumbersTheDisplay {
         -- the display and start the number, which runs to the `$$` that
         -- closes the formula (tex.web:21745).  The number is set in a box
         -- `\displaywidth` wide, beyond the formula or before it
-        -- (tex.web:22592).
+        -- (tex.web:22592).  The formula box and the number box, but not the
+        -- combined line, carry the `dlist` marker (etex.ch:2666, 2693).
         TheNumberIsSetBesideTheFormula(it)
+        TheFormulaAndNumberBoxesAreMarkedAsDLists(it)
 }
 
 rule AnEqNoOutsideADisplayIsAnError {

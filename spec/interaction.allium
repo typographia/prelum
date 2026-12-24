@@ -85,7 +85,8 @@ rule TheInteractionIsNotRestoredByAGroup {
 -- I2. The line break.  new_interaction calls print_ln before storing the
 --     mode, so each of the four primitives starts a new line on the terminal
 --     and in the transcript.  The engine's transcript is that terminal, so it
---     records the newline.
+--     records the newline.  `\interactionmode` is a numeric assignment and
+--     prints nothing (pdftex.web:37739).
 --
 -- I3. An assignment.  set_interaction is in @<Assignments@> (tex.web:23448),
 --     so \afterassignment fires after it, even though nothing is scanned and

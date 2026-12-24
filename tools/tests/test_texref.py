@@ -218,6 +218,21 @@ class NormalizeTest(unittest.TestCase):
             "abcdefg...\nxyz",
         )
 
+    def test_xetex_and_dvi_backend_specials_are_dropped(self):
+        text = (
+            ".\\special{pdf: docinfo << /Creator (TeX) >>}\n"
+            "..\\special{ps: /setdistillerparams where}\n"
+            "...\\special{! <</12345678UUID>>}\n"
+            "..\\special{header=l3backend-dvips.pro}\n"
+            "...\\special{dvipdfmx:config z 0}\n"
+            "..\\special{papersize=1,1}\n"
+            "..\\OT1/cmr/m/n/10 x\n"
+        )
+        self.assertEqual(
+            texref.normalize_transcript(text),
+            "..\\OT1/cmr/m/n/10 x",
+        )
+
     def test_leading_spaces_before_file_and_page_lines_are_dropped(self):
         text = "  (foo.sty)\n   [12\n"
         self.assertEqual(texref.normalize_transcript(text), "(foo.sty)\n[12")

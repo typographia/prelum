@@ -274,6 +274,14 @@ _REGISTER_TYPES = {
 }
 _REGISTER_LINE = re.compile(r"^\\[^]]+=\\([A-Za-z]+)\d+$")
 _BOX_LINE = re.compile(r"^> \\box\d+=(?:void)?$")
+_SPECIAL_DROPS = [
+    re.compile(r"^\.*\\special\{pdf: docinfo << /Creator"),
+    re.compile(r"^\.*\\special\{ps: /setdistillerparams"),
+    re.compile(r"^\.*\\special\{! <</.{8}UUID"),
+    re.compile(r"^\.*\\special\{header="),
+    re.compile(r"^\.*\\special\{dvipdfmx:config"),
+    re.compile(r"^\.*\\special\{papersize"),
+]
 # l3build's default `maxprintline` (the reference suite sets
 # `max_print_line` to this when it runs an engine).  A line of exactly this
 # width is the first half of a wrapped log line unless TeX itself marked the
@@ -409,6 +417,8 @@ def normalize_transcript(
                 line = re.sub(r"\d+$", "...", line)
         if _BOX_LINE.match(line):
             line = re.sub(r"\d+=", "...=", line)
+        if any(pattern.match(line) for pattern in _SPECIAL_DROPS):
+            return None
         # A few remaining l3build tidy-ups (Lua function ids, cache wording).
         if line.startswith("Lua function"):
             line = re.sub(r"= \d+$", "= ...", line)
