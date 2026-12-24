@@ -553,7 +553,6 @@ config-ltmarks:xmarks-009:pdftex
 config-lttemplates:lttemplates008:pdftex
 graphics:build:braces-compat-01:etex
 graphics:build:filehook-013-apdf155:etex
-graphics:build:github-0178:xetex
 graphics:build:github-0519:etex
 graphics:build:github-0519:xetex
 graphics:build:github-0776b:etex
@@ -564,7 +563,6 @@ graphics:build:mathcolor-02:xetex
 graphics:build:tlb-clubpenalty-001:xetex
 graphics:build:utf8-filenames-001:etex
 graphics:build:utf8-filenames-001:xetex
-graphics:build:utf8-filenames-002:xetex
 tools:build:github-0042:pdftex
 tools:build:github-0042:xetex
 tools:build:github-0071a:pdftex
