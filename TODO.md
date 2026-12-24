@@ -1050,6 +1050,11 @@ incremental cache/diff code yet.
   bytes under pdfTeX.  Active control sequences now print as the character
   itself (`sprint_cs` parity); `build:github-0177:pdftex` and `xetex` pass and
   the xetex ledger entry was removed.
+  *Status 2026-12-24 (full base sweep):* `latex-testfiles --bundle base
+  --no-build-format --record` ran all 1393 base cases with no new failures:
+  **891 passed, 502 known failures**, and 536 stale ledger entries were
+  removed.  The remaining failures are the transcript/feature gaps below,
+  not the old input/font/TU setup.
 - [x] **LATEX-07 — e-Trip transcript parity after ligature fix.**
   After line 94, the next gaps are kern subtype display
   (normal vs explicit: `\kern3.0` vs `\kern 3.0`, requiring a `Node::Kern`
