@@ -1090,6 +1090,14 @@ incremental cache/diff code yet.
   reports **1114 passed, 671 known failures** (25 entries removed since the
   previous sweep); the graphics bundle is 63 passed with only
   `tlb-clubpenalty-001:xetex` known.
+  *Status 2026-12-24 (lastskip glue spec and explicit math kern):*
+  `scan_glue` now recognizes `\lastskip` as a whole glue specification, so
+  LaTeX's output routine keeps the stretch order, removes the trailing `\vfil`,
+  and reinserts `\vskip -\dp` before it; `mlist_to_hlist` keeps explicit
+  `\kern` items tagged with `KERN_TAG_EXPLICIT` (`\kern0pt` prints
+  `\kern 0.0`).  Full default sweep now reports **1238 passed, 547 known
+  failures** and removed 124 ledger entries (including both engines of
+  `amsmath:github-0126` and the output-box glue-set cluster).
 - [x] **LATEX-07 — e-Trip transcript parity after ligature fix.**
   After line 94, the next gaps are kern subtype display
   (normal vs explicit: `\kern3.0` vs `\kern 3.0`, requiring a `Node::Kern`
