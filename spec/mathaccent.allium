@@ -87,3 +87,8 @@ rule AnAccentIsReadAsANucleus {
 -- P3. The missing accent.  A font without the accent character leaves the
 --     body as it is, without the accent and without consuming its scripts,
 --     as `make_math_accent` does when `char_exists` is false.
+--
+-- P4. The clean body.  The body is set through `clean_box`, so a box of
+--     one glyph followed by its italic-correction kern drops the kern node
+--     after packing; the width it made stays in the box.  A colored or
+--     grouped body has a whatsit around the glyph and keeps its kern.

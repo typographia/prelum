@@ -556,10 +556,6 @@ graphics:build:filehook-013-apdf155:etex
 graphics:build:github-0519:etex
 graphics:build:github-0519:xetex
 graphics:build:github-0776b:etex
-graphics:build:mathcolor-01:etex
-graphics:build:mathcolor-01:xetex
-graphics:build:mathcolor-02:etex
-graphics:build:mathcolor-02:xetex
 graphics:build:tlb-clubpenalty-001:xetex
 graphics:build:utf8-filenames-001:etex
 graphics:build:utf8-filenames-001:xetex
