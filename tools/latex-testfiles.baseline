@@ -593,10 +593,6 @@ tools:build:github-0242-hhline:pdftex
 tools:build:github-0242-hhline:xetex
 tools:build:github-0270:pdftex
 tools:build:github-0270:xetex
-tools:build:github-0297-rollback:pdftex
-tools:build:github-0297-rollback:xetex
-tools:build:github-0297:pdftex
-tools:build:github-0297:xetex
 tools:build:github-0524:pdftex
 tools:build:github-0524:xetex
 tools:build:github-0561:pdftex
