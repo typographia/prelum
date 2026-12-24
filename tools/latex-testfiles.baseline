@@ -571,8 +571,6 @@ graphics:build:mathcolor-01:etex
 graphics:build:mathcolor-01:xetex
 graphics:build:mathcolor-02:etex
 graphics:build:mathcolor-02:xetex
-graphics:build:mathcolor-03:etex
-graphics:build:mathcolor-03:xetex
 graphics:build:tlb-clubpenalty-001:xetex
 graphics:build:utf8-filenames-001:etex
 graphics:build:utf8-filenames-001:xetex
