@@ -1321,6 +1321,12 @@ incremental cache/diff code yet.
   `pdfinfoomitdate`, `pdfsuppressptexinfo` and `pdftrailerid` implemented but
   still listed; the baseline shrank by three to **200 known gaps** and the
   checker now reports `ok: 200 known gaps, nothing new`.
+  *Status 2026-12-24 (font-map primitives):* `\pdfmapfile` and
+  `\pdfmapline` now scan their token list, add file/line entries to
+  `PdfState.map_lines`, and the CLI merges those lines into the PDF/SVG font
+  map after the run.  `tools/primitives.baseline` shrank to **198 known gaps**;
+  `pdf_map_commands_record_file_and_line_entries` covers file and `+` line
+  forms.
 - [ ] **PDF-05 — Graphics/image engine path (B4/C6/J11).**
   PNG/JPEG/PDF inclusion, EPS/PS driver messages, UTF-8 filenames,
   `\XeTeXpicfile`/`\XeTeXpdffile` + XDV image opcode, image corpus gate.
