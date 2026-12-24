@@ -85,8 +85,13 @@ rule ALeadingTabStartsThePeriodicPart {
         -- again, not a copy of the one before it (tex.web:15625).
         -- `\span\preamble` relies on this because amsmath's preamble begins
         -- with `&`; pgf's matrix preamble ends with an empty template and a
-        -- cell/padding pair, which is the tail that repeats.
+        -- cell/padding pair, which is the tail that repeats.  Scanning a
+        -- template executes its \tabskip assignments and records the glue
+        -- after that column (tex.web:15382, 15422), so the repeated column
+        -- brings its own after-skip instead of leaving one trailing skip at
+        -- the end of the alignment.
         ThePreambleRepeatsFromThatColumn(it)
+        TheTabskipAfterEachColumnFollowsItsTemplate(it)
 }
 
 rule AUtemplateEndsByRunningOut {

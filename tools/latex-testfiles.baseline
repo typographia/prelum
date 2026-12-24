@@ -28,8 +28,6 @@ amsmath:build:github-0263:pdftex
 amsmath:build:github-0263:xetex
 amsmath:build:github-1289:pdftex
 amsmath:build:github-1289:xetex
-amsmath:build:github-1609:pdftex
-amsmath:build:github-1609:xetex
 amsmath:build:github-amsmath-0005:pdftex
 amsmath:build:github-amsmath-0005:xetex
 amsmath:build:github-amsmath-0716:pdftex
@@ -405,11 +403,8 @@ config-lttemplates:lttemplates008:pdftex
 graphics:build:tlb-clubpenalty-001:xetex
 tools:build:github-0072:pdftex
 tools:build:github-0100:pdftex
-tools:build:github-0100:xetex
 tools:build:github-0106:pdftex
 tools:build:github-0106:xetex
-tools:build:github-0131:pdftex
-tools:build:github-0131:xetex
 tools:build:github-0190:xetex
 tools:build:github-0222-input:pdftex
 tools:build:github-0222-input:xetex
