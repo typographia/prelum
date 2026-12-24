@@ -1909,6 +1909,15 @@ incremental cache/diff code yet.
   `\XeTeXpicfile` BMP error path (expand interp falls back to PNG),
   `\everyvbox` injection, `^^XX` UTF-8 assembly in lexer, and `\XeTeXOT*`
   layout-tag wiring in expand.
+  *Status 2026-12-24 (T3 layout pixel gate):* fixed `tools/t3-pixels.py`
+  standalone operation: it now calls `pgf-sweep.load_gate()` before using
+  the vector gate's font/input discovery and writes its report with the
+  correct `str.join` call.  Full 50-document T3 run: **44 passed, 0 failed,
+  2 known reader-AA cases, 4 skipped**; the four graphdrawing blocks are
+  skipped because the xelatex reference itself reports
+  `You need to run LuaTeX to use the graph drawing library`, so they are not
+  T3 layout documents.  The gate exits green; Lua graphdrawing remains a
+  separate XETEX/Lua feature gap.
 - [ ] **LUA-01 — LuaLaTeX/TU path must use built-in `prelum-lua`/piccolo.**
   Add LuaTeX to testfile engine mapping/formats (`--personality luatex
   --lua`, built with `--features lua`); implement LuaTeX primitive groups

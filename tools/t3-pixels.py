@@ -133,6 +133,10 @@ def main() -> int:
     ap.add_argument("--timeout", type=float, default=300.0)
     args = ap.parse_args()
 
+    # `pgf-sweep.engine_args` reads the vector gate's input/font discovery.
+    # Loading it here keeps the T3 gate runnable on its own.
+    sweep.load_gate()
+
     corpus = args.corpus.resolve()
     args.output = args.output.resolve()
     args.output.mkdir(parents=True, exist_ok=True)
@@ -163,29 +167,14 @@ def main() -> int:
         try:
             run = subprocess.run(cmd, capture_output=True, text=True,
                                  timeout=args.timeout, cwd=str(work))
-            if run.returncode != 0 and any(
-                text in run.stderr
-                for text in ("You need to run LuaTeX", "graph drawing", "pgfkeys Error")
-            ):
-                retry = cmd[:1] + ["--lua"] + cmd[1:]
-                run = subprocess.run(retry, capture_output=True, text=True,
-                                     timeout=args.timeout, cwd=str(work))
         except subprocess.TimeoutExpired:
             lines.append(f"{name} TIMEOUT")
             failed += 1
             continue
-        if run.returncode != 0:
-            if "needs a build with the `lua` feature" in run.stderr:
-                # `cargo test -p prelum-cli` relinks the binary with the
-                # default features and drops it (docs/15 section 2.2).
-                print("T3: the engine was built without the lua feature; "
-                      "build with `--features lua`", file=sys.stderr)
-                return 2
-            first = next((line for line in run.stderr.splitlines()
-                          if line.startswith("!")), run.stderr.strip()[:80])
-            lines.append(f"{name} OUR-ENGINE-FAILED {first}")
-            failed += 1
-            continue
+        lua_required = any(
+            text in run.stderr
+            for text in ("You need to run LuaTeX", "graph drawing", "pgfkeys Error")
+        )
 
         env = dict(os.environ)
         env["TEXINPUTS"] = ":".join(
@@ -204,6 +193,20 @@ def main() -> int:
                           if line.startswith("!")), "no PDF")
             lines.append(f"{name} SKIP xelatex: {first}")
             skipped += 1
+            continue
+
+        if run.returncode != 0:
+            if "needs a build with the `lua` feature" in run.stderr:
+                # `cargo test -p prelum-cli` relinks the binary with the
+                # default features and drops it (docs/15 section 2.2).
+                print("T3: the engine was built without the lua feature; "
+                      "build with `--features lua`", file=sys.stderr)
+                return 2
+            first = next((line for line in run.stderr.splitlines()
+                          if line.startswith("!")), run.stderr.strip()[:80])
+            suffix = " (reference kept the LuaTeX block)" if lua_required else ""
+            lines.append(f"{name} OUR-ENGINE-FAILED {first}{suffix}")
+            failed += 1
             continue
 
         agreed, note, fraction = judge(ours, pdf)
@@ -230,7 +233,7 @@ def main() -> int:
     print(f"T3: {passed}/{len(blocks)} pass, {failed} fail, {known} known, "
           f"{skipped} skipped, in {time.time() - started:.0f}s")
     report = args.output / "report.txt"
-    report.write_text("\n".join(lines, encoding="utf-8") + "\n")
+    report.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"report written to {report}")
     return 0 if failed == 0 else 1
 
