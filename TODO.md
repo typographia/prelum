@@ -1055,6 +1055,11 @@ incremental cache/diff code yet.
   **891 passed, 502 known failures**, and 536 stale ledger entries were
   removed.  The remaining failures are the transcript/feature gaps below,
   not the old input/font/TU setup.
+  *Status 2026-12-24 (full default sweep):* the complete default bundle/config
+  set (1785 cases) now reports **1073 passed, 712 known failures**, removing
+  159 more ledger entries.  The time-sensitive `github-1078` hook benchmark
+  is within its 0.01 threshold on an unloaded run but is a flaky gate under
+  heavy parallel load.
 - [x] **LATEX-07 — e-Trip transcript parity after ligature fix.**
   After line 94, the next gaps are kern subtype display
   (normal vs explicit: `\kern3.0` vs `\kern 3.0`, requiring a `Node::Kern`
