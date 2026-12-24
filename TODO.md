@@ -1067,6 +1067,11 @@ incremental cache/diff code yet.
   `\tag...`.  New showbox regression tests; `graphics:mathcolor-03`
   etex/xetex now pass and were removed from the ledger.  `mathcolor-01/02`
   still differ at a math italic-correction kern inside a colored box.
+  *Status 2026-12-24 (shrink glue order):* `prelum-box::setting` now picks
+  the highest shrink order present (filll, fill, fil, normal), as
+  `tex.web:13126` does, instead of normal first.  Updated `spec/box.allium`
+  and the order test; full base gate now reports **900 passed, 493 known**,
+  removing 9 ledger entries, and `graphics:github-0178:etex` also passes.
 - [x] **LATEX-07 — e-Trip transcript parity after ligature fix.**
   After line 94, the next gaps are kern subtype display
   (normal vs explicit: `\kern3.0` vs `\kern 3.0`, requiring a `Node::Kern`

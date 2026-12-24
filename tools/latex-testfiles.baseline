@@ -97,7 +97,6 @@ build:github-0271:pdftex
 build:github-0271:xetex
 build:github-0274:pdftex
 build:github-0274:xetex
-build:github-0327-rollback:pdftex
 build:github-0327-rollback:xetex
 build:github-0327:pdftex
 build:github-0327:xetex
@@ -120,8 +119,6 @@ build:github-0479b:pdftex
 build:github-0479b:xetex
 build:github-0479c:pdftex
 build:github-0479c:xetex
-build:github-0517:pdftex
-build:github-0517:xetex
 build:github-0524:xetex
 build:github-0593:xetex
 build:github-0626:pdftex
@@ -386,8 +383,6 @@ build:tlb1903:pdftex
 build:tlb1903:xetex
 build:tlb1909:pdftex
 build:tlb1909:xetex
-build:tlb1915:pdftex
-build:tlb1915:xetex
 build:tlb1944:pdftex
 build:tlb1944:xetex
 build:tlb2133:pdftex
@@ -424,10 +419,6 @@ build:tlb3480:pdftex
 build:tlb3480:xetex
 build:tlb3492:pdftex
 build:tlb3492:xetex
-build:tlb3752:pdftex
-build:tlb3752:xetex
-build:tlb3752e:pdftex
-build:tlb3752e:xetex
 build:tlb3855-20170101:pdftex
 build:tlb3855-20170101:xetex
 build:tlb3855:pdftex
@@ -562,7 +553,6 @@ config-ltmarks:xmarks-009:pdftex
 config-lttemplates:lttemplates008:pdftex
 graphics:build:braces-compat-01:etex
 graphics:build:filehook-013-apdf155:etex
-graphics:build:github-0178:etex
 graphics:build:github-0178:xetex
 graphics:build:github-0519:etex
 graphics:build:github-0519:xetex

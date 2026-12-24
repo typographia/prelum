@@ -356,8 +356,8 @@ rule AShiftRaisesTheInkNotTheAdvance {
 --     an exact quotient rounds the same way for every glue.
 --
 -- B3. The two infinities.  A glue has a stretch order and a shrink order.
---     Stretching picks the highest order present (filll first); shrinking
---     picks normal first, then fil, fill, filll (tex.web:13068).  Glue of
+--     Stretching and shrinking both pick the highest order present (filll
+--     first, normal last; tex.web:13060, 13126).  Glue of
 --     another order is not adjusted at all.  When even the full normal shrink
 --     is not enough the box is overfull, and TeX stops at a ratio of one
 --     instead of shrinking past the glue's limit; an infinite shrink order is
