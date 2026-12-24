@@ -1073,6 +1073,23 @@ incremental cache/diff code yet.
   `tex.web:13126` does, instead of normal first.  Updated `spec/box.allium`
   and the order test; full base gate now reports **900 passed, 493 known**,
   removing 9 ledger entries, and `graphics:github-0178:etex` also passes.
+  *Status 2026-12-24 (transcript strings, accents and filenames):* the
+  accent body now applies `clean_box`'s trivial-box simplification, dropping
+  a lone glyph's italic-correction kern while keeping the packed width;
+  `graphics:mathcolor-01/02` pass (4 entries removed).  `\write-1` (the
+  log-only pseudo-stream) no longer resets the terminal offset, so the next
+  `\message` separates itself as TeX does; `braces-compat-01`,
+  `filehook-013-apdf155` and `github-0776b` pass.  XeTeX image failures now
+  use XeTeX's `Unable to load picture or PDF file '...'` diagnostic and help;
+  `github-0178:xetex` and `utf8-filenames-002:xetex` pass.  Internal token
+  strings (`\detokenize`, `\meaning`, `\string` and primitive filenames)
+  preserve raw bytes/Unicode scalars, CLI file lookup falls back to raw
+  Latin-1 paths, error context decodes UTF-8 under XeTeX, and XeTeX missing
+  characters print `("HEX)`/`(U+....)`; `github-0519` and
+  `utf8-filenames-001` pass for etex and xetex.  Full default sweep now
+  reports **1114 passed, 671 known failures** (25 entries removed since the
+  previous sweep); the graphics bundle is 63 passed with only
+  `tlb-clubpenalty-001:xetex` known.
 - [x] **LATEX-07 — e-Trip transcript parity after ligature fix.**
   After line 94, the next gaps are kern subtype display
   (normal vs explicit: `\kern3.0` vs `\kern 3.0`, requiring a `Node::Kern`
