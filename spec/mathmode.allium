@@ -134,8 +134,11 @@ rule ADisplayAlignmentIsTheDisplay {
     ensures:
         -- `\halign` as a displayed formula is the display itself: the
         -- penalties and skips go around the alignment, and anything else the
-        -- display held is deleted (tex.web:15350, 22622).
+        -- display held is deleted (tex.web:15350, 22622).  Each row box is
+        -- marked `dlist` because the enclosing nest is mmode (etex.ch:1792),
+        -- so showbox prints `, display` on it.
         TheAlignmentIsTheDisplay(it)
+        TheDisplayRowsAreMarkedAsDLists(it)
 }
 
 rule AHalignInAFormulaIsOneAtom {

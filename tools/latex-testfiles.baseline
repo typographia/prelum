@@ -12,8 +12,6 @@
 # wrap where the reference wraps, so the case passes; removed again.
 amsmath:build:amsldoc-1:pdftex
 amsmath:build:amsldoc-1:xetex
-amsmath:build:amsldoc-2:pdftex
-amsmath:build:amsldoc-2:xetex
 amsmath:build:amsldoc-3:pdftex
 amsmath:build:amsldoc-3:xetex
 amsmath:build:amsldoc-4-fleqn:pdftex
@@ -40,10 +38,6 @@ amsmath:build:tlb-alignedspace-02:pdftex
 amsmath:build:tlb-alignedspace-02:xetex
 amsmath:build:tlb-alignedspace-03:pdftex
 amsmath:build:tlb-alignedspace-03:xetex
-amsmath:build:tlb-intertext-001:pdftex
-amsmath:build:tlb-intertext-001:xetex
-amsmath:build:tlb-overunderset01:pdftex
-amsmath:build:tlb-overunderset01:xetex
 build:aliasctr-test-base:pdftex
 build:aliasctr-test-base:xetex
 build:aliasctr-test-resets:pdftex
@@ -52,8 +46,6 @@ build:github-0070:pdftex
 build:github-0070:xetex
 build:github-0070b:pdftex
 build:github-0070b:xetex
-build:github-0199:pdftex
-build:github-0199:xetex
 build:github-0217-base:pdftex
 build:github-0217-base:xetex
 build:github-0217-io-base:pdftex
@@ -82,8 +74,6 @@ build:github-0479b:pdftex
 build:github-0479b:xetex
 build:github-0479c:pdftex
 build:github-0479c:xetex
-build:github-0626:pdftex
-build:github-0626:xetex
 build:github-0633:pdftex
 build:github-0633:xetex
 build:github-0643:pdftex
@@ -91,8 +81,6 @@ build:github-0643:xetex
 build:github-0735:pdftex
 build:github-0735:xetex
 build:github-0825:pdftex
-build:github-0874:pdftex
-build:github-0874:xetex
 build:github-0879:pdftex
 build:github-0879:xetex
 build:github-0892:pdftex
@@ -144,8 +132,6 @@ build:tl2e2:pdftex
 build:tl2e2:xetex
 build:tl2e3:pdftex
 build:tl2e3:xetex
-build:tl2e6:pdftex
-build:tl2e6:xetex
 build:tl2e8:xetex
 build:tlb-ealloc-001:pdftex
 build:tlb-ealloc-001:xetex
@@ -153,9 +139,6 @@ build:tlb-ealloc-004:pdftex
 build:tlb-ealloc-004:xetex
 build:tlb-fixltx2e-001:pdftex
 build:tlb-fixltx2e-001:xetex
-build:tlb-fltrace-005:pdftex
-build:tlb-fltrace-005:xetex
-build:tlb-fltrace-005b:pdftex
 build:tlb-fltrace-005b:xetex
 build:tlb-fltrace-rollback-2024-11-01:xetex
 build:tlb-hfloat-01:pdftex
@@ -187,10 +170,6 @@ build:tlb-utf8-undec-cp1252:xetex
 build:tlb-utf8-undec-utf8-2017:pdftex
 build:tlb-verb-001:pdftex
 build:tlb-verb-001:xetex
-build:tlb00009-fleqn:pdftex
-build:tlb00009-fleqn:xetex
-build:tlb0009:pdftex
-build:tlb0009:xetex
 build:tlb0014:pdftex
 build:tlb0014:xetex
 build:tlb0027a:pdftex
@@ -228,11 +207,7 @@ build:tlb0435:xetex
 build:tlb0554:pdftex
 build:tlb0554:xetex
 build:tlb0577a:xetex
-build:tlb0747:pdftex
-build:tlb0747:xetex
 build:tlb0878b:xetex
-build:tlb0881:pdftex
-build:tlb0881:xetex
 build:tlb0942:xetex
 build:tlb1026:pdftex
 build:tlb1026:xetex
@@ -241,10 +216,6 @@ build:tlb1135:xetex
 build:tlb1144:xetex
 build:tlb1184:pdftex
 build:tlb1184:xetex
-build:tlb1202:pdftex
-build:tlb1202:xetex
-build:tlb1214:pdftex
-build:tlb1214:xetex
 build:tlb1233:pdftex
 build:tlb1233:xetex
 build:tlb1378:xetex
@@ -273,10 +244,6 @@ build:tlb3073:pdftex
 build:tlb3073:xetex
 build:tlb3480:pdftex
 build:tlb3480:xetex
-build:tlb3855-20170101:pdftex
-build:tlb3855-20170101:xetex
-build:tlb3855:pdftex
-build:tlb3855:xetex
 build:tlb4023:pdftex
 build:tlb4023:xetex
 build:tlcs01a:xetex
@@ -305,8 +272,6 @@ build:tlxs09:pdftex
 build:tlxs09:xetex
 build:tnfss3:pdftex
 build:tnfss3:xetex
-build:tnfss6:pdftex
-build:tnfss6:xetex
 build:tnfss7:pdftex
 build:tnfss7:xetex
 build:vlatex01:pdftex
@@ -366,12 +331,10 @@ config-lthooks2:shipout2-015:pdftex
 config-lthooks2:shipout2-016:pdftex
 config-lthooks2:shipout2-emulations:pdftex
 config-lthooks:filehook-001:pdftex
-config-lthooks:filehook-002:pdftex
 config-lthooks:filehook-003:pdftex
 config-lthooks:filehook-005:pdftex
 config-lthooks:filehook-006:pdftex
 config-lthooks:filehook-008:pdftex
-config-lthooks:filehook-009:pdftex
 config-lthooks:github-0387:pdftex
 config-lthooks:ltcmdhooks-001:pdftex
 config-lthooks:ltcmdhooks-002:pdftex

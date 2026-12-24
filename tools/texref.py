@@ -201,8 +201,8 @@ def run(
 
 
 _DATE = re.compile(r"\d{4}[/-]\d{2}[/-]\d{2}")
-_VERSION = re.compile(r"\bv\d+\.\d+\.\d+[\w.+\-]*")
-_CLASSIC_VERSION = re.compile(r"\bv\d+\.?\d?\d?\w?")
+_VERSION = re.compile(r"v\d+\.\d+\.\d+[\w.+\-]*")
+_CLASSIC_VERSION = re.compile(r"v\d+\.?\d?\d?\w?")
 _OPEN_SEPARATORS = re.compile(r"\([\\/]+")
 _LINE_RULES = [
     (re.compile(r"\bon input line \d+"), "on input line ..."),
@@ -273,7 +273,7 @@ _REGISTER_TYPES = {
     "XeTeXcharclass",
 }
 _REGISTER_LINE = re.compile(r"^\\[^]]+=\\([A-Za-z]+)\d+$")
-_BOX_LINE = re.compile(r"^> \\box\d+=(?:\(void\))?$")
+_BOX_LINE = re.compile(r"^> \\box\d+=(?:void)?$")
 # l3build's default `maxprintline` (the reference suite sets
 # `max_print_line` to this when it runs an engine).  A line of exactly this
 # width is the first half of a wrapped log line unless TeX itself marked the

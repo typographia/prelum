@@ -131,7 +131,7 @@ class NormalizeTest(unittest.TestCase):
     def test_box_and_register_allocations_are_masked(self):
         text = (
             "> \\box0=\n"
-            "> \\box12=(void)\n"
+            "> \\box12=void\n"
             "\\c@part=\\count280\n"
             "\\abovecaptionskip=\\skip49\n"
             "\\toks@=\\toks3\n"
@@ -142,7 +142,7 @@ class NormalizeTest(unittest.TestCase):
         self.assertEqual(
             texref.normalize_transcript(text),
             "> \\box...=\n"
-            "> \\box...=(void)\n"
+            "> \\box...=void\n"
             "\\c@part=\\count...\n"
             "\\abovecaptionskip=\\skip...\n"
             "\\toks@=\\toks...\n"
@@ -223,10 +223,10 @@ class NormalizeTest(unittest.TestCase):
         self.assertEqual(texref.normalize_transcript(text), "(foo.sty)\n[12")
 
     def test_classic_version_and_date_forms(self):
-        text = "Package: demo 1.0 v1.0s and v2.3.4\n"
+        text = "Package: demo 1.0 v1.0s and v2.3.4 and vv1.0q\n"
         self.assertEqual(
             texref.normalize_transcript(text),
-            "Package: demo 1.0 v... and v...",
+            "Package: demo 1.0 v... and v... and vv...",
         )
 
     def test_generic_tfm_dirs_scan_roots(self):

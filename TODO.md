@@ -962,8 +962,17 @@ incremental cache/diff code yet.
   keep their inter-column spacing.  New `rule_success_a_leading_tab_starts_
   the_periodic_part_1`; `amsmath:github-1609` (pdftex/xetex),
   `tools:github-0100:xetex` and `tools:github-0131` (pdftex/xetex) pass and
-  are removed from the ledger.  Full default sweep reports **1295 passed,
-  490 known failures**.
+  are removed from the ledger.  Full default sweep reports **1332 passed,
+  453 known failures** (see the next status for the subsequent passes).
+  *Status 2026-12-24 (display rows, italic correction and transcript masks):*
+  `\/` now appends its kern even when the italic correction is zero and a
+  zero kern in math mode (tex.web:21357); display alignments mark each row
+  box as `dlist` (etex.ch:1792), so show_box prints `, display`; `\the\font`
+  backs `\font` up before scanning a font identifier, leaving
+  `<recently read> \font` in the context; and `texref` masks
+  `> \boxN=void` and versions inside `vv1.0q` the way l3build does.  Full
+  default sweep reports **1332 passed, 453 known failures** (37 entries
+  removed).
   *Status 2026-12-22:* fixed `prelum-par::breaks_of` discretionary penalty
   range (tex.web:16406): positive penalty >= `\inf_penalty` (10000) inhibits
   the break, <= `\eject_penalty` clamps to a forced break; penalty nodes use
@@ -3215,7 +3224,7 @@ the `harness` gate.  A missing prerequisite is a visible `SKIP <reason>` and
 
 | Group | Authoritative reference | Gate | State |
 |---|---|---|---|
-| LaTeX2e base + `required/{amsmath,graphics,tools}` | `refs/macros/latex2e/{base,required/*}/{build.lua,config-*.lua,testfiles*}` `.lvt`/`.tlg` | `tools/latex-testfiles.py` | runner in place; ledger 1785 -> 490 known failures (1295 passed, 2026-12-24) after metric, trace, package, normalization, error-context and engine passes |
+| LaTeX2e base + `required/{amsmath,graphics,tools}` | `refs/macros/latex2e/{base,required/*}/{build.lua,config-*.lua,testfiles*}` `.lvt`/`.tlg` | `tools/latex-testfiles.py` | runner in place; ledger 1785 -> 453 known failures (1332 passed, 2026-12-24) after metric, trace, package, normalization, error-context and engine passes |
 | TeX82 | `texk/web2c/tex.web`, `triptrap/trip.log` | `tools/trip.py` | visible SKIP (no `triptrap` fixture) |
 | e-TeX | `etexdir/etex.ch`, `etexdir/etrip/etrip.log` | `tools/etrip.py` | runs with the `etrip.tfm` fixture; all 3833 normalized lines match (2026-12-22) |
 | pdfTeX | `pdftexdir/pdftex.web`, `pdftexdir/tests/*.test` | `tools/pdftex-tests.py` | `cnfline` passes; 3 known failures; 4 fixture-skipped |
@@ -3254,7 +3263,7 @@ the `harness` gate.  A missing prerequisite is a visible `SKIP <reason>` and
   tools); metric-independent passes, the input-file transcript trace, the
   full base unpack from `unpack.ins` and the l3build transcript
   normalization (no blank lines, both date separators as `....-..-..`) have
-  now brings it to 490 known failures (1295 passed, 2026-12-24), and the
+  now brings it to 453 known failures (1332 passed, 2026-12-24), and the
   gate reports any further pass for removal.
 - [x] **trip, pdftex, xetex and luatex suite gates.**
   `tools/trip.py` (with `tools/trip.baseline` floor), `tools/pdftex-tests.py`
@@ -3290,17 +3299,20 @@ the `harness` gate.  A missing prerequisite is a visible `SKIP <reason>` and
   until real metrics confirm them.  The next transcript gap is the
   inserted-token-list context (`<inserted text> {xx\aaa }`), which blocks
   the last `expanded` cases.
-  *Status 2026-12-24:* the ledger is at **490 known failures with 1295
+  *Status 2026-12-24:* the ledger is at **453 known failures with 1332
   passed** in the full default sweep.  Recent passes include the XeTeX
   image diagnostic and UTF-8 filename/char-warning fixes, accent clean-box
   simplification, terminal-only write offsets, raw token strings,
   `\lastskip` full glue specs, explicit math kerns, `scan_box` relaxing past
   `\relax`, ligature boundary hits, `\indent` in horizontal mode,
   l3build's missing `START-TEST-LOG` meaning an empty transcript (13
-  entries), and alignment tabskip-after-template repetition (5 entries).
-  Remaining clusters are mostly math display/box-dump glue-set and
-  `\showthe\font` details; the gate must still run with system TeX so
-  packages resolve.
+  entries), alignment tabskip-after-template repetition (5 entries),
+  display-alignment row `dlist` markers, zero italic-correction kerns,
+  `\showthe\font` recently-read context, and `\boxN=void`/version masks
+  (37 entries in the latest batch).  Remaining clusters include math
+  spacing/box-dump details, multicol badness, lthooks trace details and
+  shared-fixture gaps; the gate must still run with system TeX so packages
+  resolve.
 - [ ] **pdfTeX reference-test gaps.**  `tools/pdftex-tests.py` reports:
   `expanded.tex` — `show_context` and the error/show context pass have landed
   (file `l.NN` contexts, the omitted-context ` ...` line and `\show`

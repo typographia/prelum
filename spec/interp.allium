@@ -575,10 +575,11 @@ rule AnItalicCorrectionFollowsItsCharacter {
     when: ItalicCorrectionIsWritten(it, ch)
 
     ensures:
-        -- it_shift (tex.web:13474): a kern as wide as the italic correction
-        -- of the character that was set last, when the font gives it a
-        -- positive one.  LaTeX writes it as \@@italiccorr after an italic
-        -- font ends.
+        -- it_shift (tex.web:21357): a kern as wide as the italic correction
+        -- of the character that was set last, even when that correction is
+        -- zero; in math mode it is a zero kern whose correction is supplied
+        -- by the math list.  LaTeX writes it as \@@italiccorr after an
+        -- italic font ends and in the equation tag form.
         TheItalicCorrectionBecomesAKern(it, ch)
 }
 
