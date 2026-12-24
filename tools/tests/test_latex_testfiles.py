@@ -179,14 +179,17 @@ class CompareTest(unittest.TestCase):
             passed, reason = ltf.compare_log(log, expected, root, [])
             self.assertTrue(passed, reason)
 
-    def test_missing_marker_is_a_failure(self):
+    def test_missing_marker_compares_an_empty_transcript(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
             expected = root / "t.tlg"
+            expected.write_text("", encoding="utf-8")
+            passed, reason = ltf.compare_log("no marker\n", expected, root, [])
+            self.assertTrue(passed, reason)
             expected.write_text("Don't change this file in any respect.\nx\n", encoding="utf-8")
             passed, reason = ltf.compare_log("no marker\n", expected, root, [])
             self.assertFalse(passed)
-            self.assertIn("START-TEST-LOG", reason)
+            self.assertIn("line 1:", reason)
 
     def test_external_input_names_match_l3build_parent_paths(self):
         with tempfile.TemporaryDirectory() as tmp:

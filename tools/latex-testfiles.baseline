@@ -30,8 +30,6 @@ amsmath:build:github-1289:pdftex
 amsmath:build:github-1289:xetex
 amsmath:build:github-1609:pdftex
 amsmath:build:github-1609:xetex
-amsmath:build:github-1770:pdftex
-amsmath:build:github-1770:xetex
 amsmath:build:github-amsmath-0005:pdftex
 amsmath:build:github-amsmath-0005:xetex
 amsmath:build:github-amsmath-0716:pdftex
@@ -44,8 +42,6 @@ amsmath:build:tlb-alignedspace-02:pdftex
 amsmath:build:tlb-alignedspace-02:xetex
 amsmath:build:tlb-alignedspace-03:pdftex
 amsmath:build:tlb-alignedspace-03:xetex
-amsmath:build:tlb-binom-02:pdftex
-amsmath:build:tlb-binom-02:xetex
 amsmath:build:tlb-intertext-001:pdftex
 amsmath:build:tlb-intertext-001:xetex
 amsmath:build:tlb-overunderset01:pdftex
@@ -157,8 +153,6 @@ build:tlb-ealloc-001:pdftex
 build:tlb-ealloc-001:xetex
 build:tlb-ealloc-004:pdftex
 build:tlb-ealloc-004:xetex
-build:tlb-filecontents-001:pdftex
-build:tlb-filecontents-001:xetex
 build:tlb-fixltx2e-001:pdftex
 build:tlb-fixltx2e-001:xetex
 build:tlb-fltrace-005:pdftex
@@ -277,12 +271,8 @@ build:tlb2212:pdftex
 build:tlb2212:xetex
 build:tlb2400:xetex
 build:tlb2608:pdftex
-build:tlb2649:pdftex
-build:tlb2649:xetex
 build:tlb3073:pdftex
 build:tlb3073:xetex
-build:tlb3104:pdftex
-build:tlb3104:xetex
 build:tlb3480:pdftex
 build:tlb3480:xetex
 build:tlb3855-20170101:pdftex
@@ -384,7 +374,6 @@ config-lthooks:filehook-005:pdftex
 config-lthooks:filehook-006:pdftex
 config-lthooks:filehook-008:pdftex
 config-lthooks:filehook-009:pdftex
-config-lthooks:github-0379:pdftex
 config-lthooks:github-0387:pdftex
 config-lthooks:ltcmdhooks-001:pdftex
 config-lthooks:ltcmdhooks-002:pdftex
@@ -421,8 +410,6 @@ tools:build:github-0106:pdftex
 tools:build:github-0106:xetex
 tools:build:github-0131:pdftex
 tools:build:github-0131:xetex
-tools:build:github-0173:pdftex
-tools:build:github-0173:xetex
 tools:build:github-0190:xetex
 tools:build:github-0222-input:pdftex
 tools:build:github-0222-input:xetex

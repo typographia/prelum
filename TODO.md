@@ -1108,9 +1108,17 @@ incremental cache/diff code yet.
   *Status 2026-12-24 (indent in horizontal mode):* `\indent` inside an
   hbox now follows `indent_in_hmode`, appending a null box of width
   `\parindent` and resetting the space factor (also `\noindent` in math
-  mode is covered by the same dispatch); `build:github-0271` passes for
+  mode is covered by the same dispatch);   `build:github-0271` passes for
   pdftex and xetex.  Full default sweep reports **1277 passed, 508 known
   failures** (12 entries removed).
+  *Status 2026-12-24 (transcript marker parity):* `compare_log` now follows
+  l3build's log normalization: lines before the exact `START-TEST-LOG` line
+  are discarded, and a log without the marker compares as an empty
+  transcript, so compile-only tests with a zero-byte `.tlg` pass.  Added a
+  unit test for both empty and non-empty expectations and removed 13 ledger
+  entries (`tlb-filecontents-001`, `tlb2649`, `tlb3104`, `github-0379`,
+  `github-1770`, `tlb-binom-02`, `github-0173`).  Full default sweep reports
+  **1290 passed, 495 known failures**.
 - [x] **LATEX-07 — e-Trip transcript parity after ligature fix.**
   After line 94, the next gaps are kern subtype display
   (normal vs explicit: `\kern3.0` vs `\kern 3.0`, requiring a `Node::Kern`

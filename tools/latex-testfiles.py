@@ -817,18 +817,19 @@ def compare_log(
     *,
     external_names: list | tuple | set | frozenset = (),
 ) -> tuple[bool, str]:
-    if "START-TEST-LOG" not in log_text:
-        return False, "the log has no START-TEST-LOG marker"
     if not expected_path.exists():
         return False, f"no expected transcript {expected_path.name}"
     expected = texref.extract_test_body(
         expected_path.read_text(encoding="utf-8", errors="replace")
     )
-    ours = texref.normalize_transcript(
-        texref.extract_test_body(log_text),
-        paths=paths,
-        external_names=external_names,
-    )
+    if any(line.strip() == "START-TEST-LOG" for line in log_text.splitlines()):
+        ours = texref.normalize_transcript(
+            texref.extract_test_body(log_text),
+            paths=paths,
+            external_names=external_names,
+        )
+    else:
+        ours = ""
     want = texref.normalize_transcript(expected)
     if ours != want:
         return False, texref.first_difference(ours, want)
