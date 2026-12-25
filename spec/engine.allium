@@ -65,16 +65,17 @@ rule APrefixComesFirst {
         TheShorterTextIsSmaller(it)
 }
 
-rule TheShellIsNeverAvailable {
+rule TheEngineReportsRestrictedShellEscape {
     when: TheShellEscapeIsRead(it)
 
     ensures:
         -- \pdfshellescape is 1 when a shell is available, 2 when it is
-        -- restricted, 0 when there is none (pdftex.web:9889).  The engine
-        -- never runs a shell -- it does no I/O of its own -- so the answer
-        -- is always 0, which is the value pdfTeX gives when \write18 is
-        -- disabled.
-        TheValueIsZero(it)
+        -- restricted, 0 when there is none (pdftex.web:9889).  The reference
+        -- suite runs TeX Live's default restricted mode (2), which the
+        -- graphics driver tests with \ifnum\pdfshellescape>0; the engine
+        -- itself never runs a shell -- pipe input is a separate host input
+        -- source -- and \write18 always reports disabled.
+        TheValueIsTwo(it)
 }
 
 rule TheSizeOfAFileIsItsLength {

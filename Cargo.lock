@@ -784,6 +784,7 @@ name = "prelum-expand"
 version = "0.0.1"
 dependencies = [
  "chrono",
+ "flate2",
  "md-5 0.10.6",
  "prelum-box",
  "prelum-font",

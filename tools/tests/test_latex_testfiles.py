@@ -228,7 +228,16 @@ class FormatTest(unittest.TestCase):
         work = pathlib.Path("/tmp/work")
         self.assertEqual(ltf.format_path(work, "pdftex"), work / "latex.fmt")
         self.assertEqual(ltf.format_path(work, "etex"), work / "latex.fmt")
+        self.assertEqual(
+            ltf.format_path(work, "pdftex", pdflatex=False), work / "latex-dvi.fmt"
+        )
+        self.assertEqual(
+            ltf.format_path(work, "etex", pdflatex=False), work / "latex-dvi.fmt"
+        )
         self.assertEqual(ltf.format_path(work, "xetex"), work / "latex-xetex.fmt")
+        self.assertEqual(
+            ltf.format_path(work, "xetex", pdflatex=False), work / "latex-xetex.fmt"
+        )
         self.assertEqual(ltf.format_path(work, "luatex"), work / "latex-luatex.fmt")
 
     def test_format_personality_reads_header(self):
@@ -266,7 +275,7 @@ class FormatTest(unittest.TestCase):
             work = root / "work"
             calls = []
 
-            def fake_run(binary, args, timeout=None):
+            def fake_run(binary, args, timeout=None, cwd=None):
                 calls.append(list(args))
                 jobname = args[args.index("--jobname") + 1]
                 directory = pathlib.Path(
@@ -297,7 +306,7 @@ class FormatTest(unittest.TestCase):
                     "--personality",
                     "xetex",
                     "-ini",
-                    str(latex_dir / "latex.ltx"),
+                    str(work / "l3build-epoch.ini"),
                     "--output-directory",
                     str(work),
                     "--jobname",
@@ -315,7 +324,7 @@ class FormatTest(unittest.TestCase):
             work = root / "work"
             calls = []
 
-            def fake_run(binary, args, timeout=None):
+            def fake_run(binary, args, timeout=None, cwd=None):
                 calls.append(list(args))
                 jobname = args[args.index("--jobname") + 1]
                 directory = pathlib.Path(
@@ -342,7 +351,7 @@ class FormatTest(unittest.TestCase):
                     "luatex",
                     "--lua",
                     "-ini",
-                    str(latex_dir / "latex.ltx"),
+                    str(work / "l3build-epoch.ini"),
                     "--output-directory",
                     str(work),
                     "--jobname",
@@ -367,14 +376,22 @@ class FormatTest(unittest.TestCase):
                 again = ltf.format_source(latex_dir, work, "pdftex")
                 self.assertEqual(
                     ltf.format_source(latex_dir, work, "xetex"),
-                    latex_dir / "latex.ltx",
+                    work / "l3build-epoch.ini",
                 )
             self.assertEqual(source, work / "pdflatex.ini")
             self.assertEqual(again, source)
             self.assertEqual(
                 source.read_text(encoding="ascii"),
                 "% generated from pdftexconfig.tex + latex.ltx\n"
+                "\\year=2016\\month=5\\day=20\\time=540\n"
                 "\\input pdftexconfig.tex\n"
+                "\\input latex.ltx\n"
+                "\\endinput\n",
+            )
+            self.assertEqual(
+                (work / "l3build-epoch.ini").read_text(encoding="ascii"),
+                "% generated from latex.ltx with l3build's fixed epoch\n"
+                "\\year=2016\\month=5\\day=20\\time=540\n"
                 "\\input latex.ltx\n"
                 "\\endinput\n",
             )
@@ -405,16 +422,20 @@ class FormatTest(unittest.TestCase):
                 ltf.format_source(
                     latex_dir, root / "work", "pdftex", pdflatex=False
                 ),
-                latex_dir / "latex.ltx",
+                root / "work" / "l3build-epoch.ini",
             )
             self.assertEqual(
-                ltf.use_pdflatex_format("auto", ltf.DEFAULT_BUNDLES), False
+                ltf.use_pdflatex_format("auto", ltf.DEFAULT_BUNDLES), True
             )
             self.assertEqual(
                 ltf.use_pdflatex_format("auto", ["required/latex-lab"]), True
             )
             self.assertEqual(ltf.use_pdflatex_format("on", ["base"]), True)
             self.assertEqual(ltf.use_pdflatex_format("off", ["required/firstaid"]), False)
+            self.assertEqual(ltf.engine_uses_pdflatex("pdftex", True), True)
+            self.assertEqual(ltf.engine_uses_pdflatex("etex", True), False)
+            self.assertEqual(ltf.engine_uses_pdflatex("xetex", True), False)
+            self.assertEqual(ltf.engine_uses_pdflatex("pdftex", False), False)
             with self.assertRaises(ValueError):
                 ltf.use_pdflatex_format("maybe", ["required/firstaid"])
 
@@ -431,7 +452,7 @@ class FormatTest(unittest.TestCase):
             work = root / "work"
             calls = []
 
-            def fake_run(binary, args, timeout=None):
+            def fake_run(binary, args, timeout=None, cwd=None):
                 calls.append((list(args), timeout))
                 jobname = args[args.index("--jobname") + 1]
                 directory = pathlib.Path(
@@ -457,6 +478,46 @@ class FormatTest(unittest.TestCase):
             self.assertEqual(timeout, 42.0)
             self.assertEqual(ltf.format_personality(work / "latex.fmt"), "pdftex")
 
+    def test_build_format_bare_pdftex_uses_dvi_format_name_and_latex_source(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            latex_dir = root / "latex"
+            latex_dir.mkdir()
+            (latex_dir / "latex.ltx").write_text("\\relax\n", encoding="utf-8")
+            work = root / "work"
+            calls = []
+
+            def fake_run(binary, args, timeout=None, cwd=None):
+                calls.append(list(args))
+                jobname = args[args.index("--jobname") + 1]
+                directory = pathlib.Path(
+                    args[args.index("--output-directory") + 1]
+                )
+                (directory / f"{jobname}.fmt").write_bytes(self.header(0))
+                return ltf.texref.RunRecord(0, "", "")
+
+            with mock.patch.object(ltf.texref, "run", side_effect=fake_run):
+                ok, reason = ltf.build_format(
+                    pathlib.Path("prelum"),
+                    latex_dir,
+                    work,
+                    [],
+                    [],
+                    42.0,
+                    personality="pdftex",
+                    pdflatex=False,
+                )
+            self.assertTrue(ok, reason)
+            args = calls[0]
+            self.assertEqual(
+                args[args.index("-ini") + 1],
+                str(work / "l3build-epoch.ini"),
+            )
+            self.assertEqual(args[args.index("--jobname") + 1], "latex-dvi")
+            self.assertEqual(
+                ltf.format_personality(work / "latex-dvi.fmt"), "pdftex"
+            )
+
     def test_format_dependencies_include_pdftex_wrapper_sources(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
@@ -478,7 +539,10 @@ class FormatTest(unittest.TestCase):
                 )
             self.assertIn(work / "pdflatex.ini", pdf_sources)
             self.assertIn(work / "pdftexconfig.tex", pdf_sources)
-            self.assertEqual(xe_sources, [latex_dir / "latex.ltx", binary])
+            self.assertEqual(
+                xe_sources,
+                [latex_dir / "latex.ltx", binary, work / "l3build-epoch.ini"],
+            )
 
     def test_run_case_luatex_passes_personality_and_lua(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -680,6 +744,62 @@ class PrepareTest(unittest.TestCase):
             self.assertEqual(names, ["alpha.lvt", "alpha.sty", "helper.tex"])
             self.assertEqual((work / "alpha.lvt").read_text(encoding="utf-8"), "lvt\n")
             self.assertFalse((work / "alpha.tlg").exists())
+
+    def test_filecontents_leftovers_follow_l3build_test_order(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            testdir = root / "tests"
+            support = testdir / "helpers"
+            testdir.mkdir()
+            support.mkdir()
+            (testdir / "alpha.lvt").write_text(
+                "\\begin{filecontents}{shared.sty}\nfirst\n\\end{filecontents}\n"
+                "\\begin{filecontents}{drop.tst}\nignored\n\\end{filecontents}\n"
+                "\\begin{filecontents}[force]{forced.sty}\nold\n\\end{filecontents}\n"
+                "\\begin{filecontents}{\\jobname-j.sty}\njob\n\\end{filecontents}\n"
+                "\\begin{filecontents*}{star.sty}\nstar\n\\end{filecontents*}\n"
+                "\\begin{filecontents*}{\"one two three\"}\nflat\n\\end{filecontents*}\n",
+                encoding="utf-8",
+            )
+            (testdir / "beta.lvt").write_text(
+                "\\begin{filecontents}{shared.sty}\nsecond\n\\end{filecontents}\n"
+                "\\begin{filecontents}[force]{forced.sty}\nfinal\n\\end{filecontents}\n",
+                encoding="utf-8",
+            )
+            (testdir / "gamma.lvt").write_text("\\END\n", encoding="utf-8")
+
+            self.assertEqual(
+                ltf.filecontents_leftovers(testdir, "alpha", ("*.tst",)), []
+            )
+            beta = dict(ltf.filecontents_leftovers(testdir, "beta", ("*.tst",)))
+            self.assertEqual(
+                set(beta),
+                {
+                    "shared.sty",
+                    "forced.sty",
+                    "alpha-j.sty",
+                    "star.sty",
+                    "one two three.tex",
+                },
+            )
+            self.assertIn("first\n", beta["shared.sty"])
+            self.assertIn("old\n", beta["forced.sty"])
+            self.assertIn("job\n", beta["alpha-j.sty"])
+            self.assertEqual(beta["star.sty"], "star\n")
+            self.assertEqual(beta["one two three.tex"], "flat\n")
+            self.assertNotIn("drop.tst", beta)
+
+            gamma = dict(ltf.filecontents_leftovers(testdir, "gamma", ("*.tst",)))
+            self.assertIn("first\n", gamma["shared.sty"])
+            self.assertIn("final\n", gamma["forced.sty"])
+
+            work = root / "work"
+            ltf.prepare_test(work, "gamma", testdir, support, dynamicfiles=("*.tst",))
+            self.assertIn("first\n", (work / "shared.sty").read_text(encoding="utf-8"))
+            self.assertIn("final\n", (work / "forced.sty").read_text(encoding="utf-8"))
+            self.assertEqual("star\n", (work / "star.sty").read_text(encoding="utf-8"))
+            self.assertFalse((work / "drop.tst").exists())
+            self.assertFalse((work / "gamma-j.sty").exists())
 
 
 class ReferenceFilesTest(unittest.TestCase):

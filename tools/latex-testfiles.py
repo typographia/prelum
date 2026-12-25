@@ -41,6 +41,8 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import fnmatch
+import json
 import os
 import pathlib
 import re
@@ -48,6 +50,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
@@ -102,6 +105,7 @@ CONFIG_KEYS = (
     "stdengine",
     "checksearch",
     "checkdeps",
+    "dynamicfiles",
 )
 LUA_DEFAULTS = {
     "testfiledir": "testfiles",
@@ -111,6 +115,7 @@ LUA_DEFAULTS = {
     "stdengine": "pdftex",
     "checksearch": False,
     "checkdeps": [],
+    "dynamicfiles": [],
 }
 # Standard TeX Live TFM roots for generic font discovery (see texref.py).
 TFM_ROOTS = texref.TFM_ROOTS
@@ -119,6 +124,7 @@ TFM_ROOTS = texref.TFM_ROOTS
 # and the pdfmanagement/tagpdf/graphics-def/mwe support trees.  l3build finds
 # these through its local texmf tree, so their log paths normalize to `../`.
 TEX_INPUT_RELS = (
+    "latex",
     "latex/l3kernel",
     "latex/l3packages",
     "latex/latexconfig",
@@ -126,7 +132,6 @@ TEX_INPUT_RELS = (
     "latex/pdfmanagement",
     "latex/tagpdf",
     "latex/graphics-def",
-    "latex/mwe",
     "generic/unicode-data",
 )
 
@@ -253,6 +258,8 @@ def eval_lua_value(expr: str, env: dict):
         return token[1:-1].replace('\\"', '"').replace("\\\\", "\\")
     if re.match(r"^-?\d+$", token):
         return int(token)
+    if token in ("true", "false"):
+        return token == "true"
     if re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", token):
         return env.get(token)
     return None
@@ -278,17 +285,83 @@ def parse_lua_assignments(text: str, env: dict | None = None) -> dict:
     return values
 
 
+def lua_string_expr(expr: str, env: dict) -> str | None:
+    """Evaluate a Lua string made of quoted literals and `..` concatenations."""
+    parts = []
+    start = 0
+    quoted = False
+    escaped = False
+    i = 0
+    while i < len(expr):
+        ch = expr[i]
+        if quoted:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                quoted = False
+            i += 1
+            continue
+        if ch == '"':
+            quoted = True
+            i += 1
+            continue
+        if ch == "." and i + 1 < len(expr) and expr[i + 1] == ".":
+            parts.append(expr[start:i].strip())
+            i += 2
+            start = i
+            continue
+        i += 1
+    parts.append(expr[start:].strip())
+    out = []
+    for part in parts:
+        if not part:
+            return None
+        if re.match(r'^"(?:[^"\\]|\\.)*"$', part):
+            out.append(part[1:-1].replace('\\"', '"').replace("\\\\", "\\"))
+        elif re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", part) and part in env:
+            value = env[part]
+            if isinstance(value, str):
+                out.append(value)
+            else:
+                return None
+        else:
+            return None
+    return "".join(out)
+
+
+def parse_checkdeps(text: str, env: dict) -> list[str] | None:
+    match = re.search(r"(?m)^\s*checkdeps\s*=\s*\{([^}]*)\}", text, re.S)
+    if not match:
+        return None
+    body = "\n".join(line.split("--", 1)[0] for line in match.group(1).splitlines())
+    deps = []
+    for item in body.split(","):
+        item = item.strip()
+        if not item:
+            continue
+        value = lua_string_expr(item, env)
+        if value is None:
+            return None
+        deps.append(value)
+    return deps
+
+
 def load_config(base_dir: pathlib.Path, config: str) -> dict:
     build_file = base_dir / "build.lua"
     if not build_file.exists():
         raise ConfigError(f"no build.lua at {build_file}")
-    build_values = parse_lua_assignments(
-        build_file.read_text(encoding="utf-8"), {"maindir": ".."}
-    )
+    build_text = build_file.read_text(encoding="utf-8")
+    build_values = parse_lua_assignments(build_text, {"maindir": ".."})
     settings = dict(LUA_DEFAULTS)
     for key in CONFIG_KEYS:
         if key in build_values:
             settings[key] = build_values[key]
+    base_env = {**build_values, "maindir": build_values.get("maindir", "..")}
+    deps = parse_checkdeps(build_text, base_env)
+    if deps is not None:
+        settings["checkdeps"] = [(base_dir / dep).resolve() for dep in deps]
     if config not in (None, "", "build"):
         name = config
         if not name.startswith("config-"):
@@ -298,13 +371,17 @@ def load_config(base_dir: pathlib.Path, config: str) -> dict:
         path = base_dir / name
         if not path.exists():
             raise ConfigError(f"no config {name} at {path}")
+        config_text = path.read_text(encoding="utf-8")
         overrides = parse_lua_assignments(
-            path.read_text(encoding="utf-8"),
+            config_text,
             {**settings, "maindir": build_values.get("maindir", "..")},
         )
         for key in CONFIG_KEYS:
             if key in overrides:
                 settings[key] = overrides[key]
+        deps = parse_checkdeps(config_text, base_env)
+        if deps is not None:
+            settings["checkdeps"] = [(base_dir / dep).resolve() for dep in deps]
     if not isinstance(settings["checkengines"], list):
         settings["checkengines"] = [settings["checkengines"]]
     return settings
@@ -506,6 +583,65 @@ def font_dirs(given: list[str], roots=None) -> list[pathlib.Path]:
     return dirs
 
 
+BUNDLE_PACKAGES = {
+    "base": ("base", "firstaid"),
+    "amsmath": ("base", "firstaid", "amsmath"),
+    "graphics": ("base", "tools", "firstaid", "graphics"),
+    "tools": ("base", "amsmath", "graphics", "firstaid", "tools"),
+}
+
+
+def bundle_input_view(
+    latex_dir: pathlib.Path,
+    label: str,
+    work: pathlib.Path,
+    cache: dict,
+) -> pathlib.Path:
+    """A symlink view of latex_dir holding only the files a bundle may see.
+
+    l3build unpacks only the bundle under test and its `checkdeps` into the
+    test tree, so packages from another required bundle must stay missing:
+    base tests rely on `\\IfFileExists{multicol.sty}` being false.  The
+    shared format directory holds every bundle's generated files, so a view
+    per label restores the reference search path without copying files.
+    """
+    allowed = BUNDLE_PACKAGES.get(label)
+    manifest = latex_dir / ".latex-manifest.json"
+    if allowed is None or not manifest.exists():
+        return latex_dir
+    key = (str(latex_dir), label)
+    if key in cache:
+        return cache[key]
+    view = work / "views" / label
+    stamp = view / ".stamp"
+    fresh = (
+        stamp.exists()
+        and stamp.read_text(encoding="utf-8").strip()
+        == f"{manifest.stat().st_mtime_ns}:{','.join(allowed)}"
+    )
+    if not fresh:
+        if view.exists():
+            shutil.rmtree(view)
+        view.mkdir(parents=True)
+        try:
+            owners = json.loads(manifest.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            cache[key] = latex_dir
+            return latex_dir
+        for name, owner in sorted(owners.items()):
+            if owner not in allowed:
+                continue
+            source = latex_dir / name
+            if source.is_file():
+                os.symlink(source, view / name)
+        stamp.write_text(
+            f"{manifest.stat().st_mtime_ns}:{','.join(allowed)}\n",
+            encoding="utf-8",
+        )
+    cache[key] = view
+    return view
+
+
 def ensure_latex_dir(latex_dir: pathlib.Path) -> bool:
     if (latex_dir / "latex.ltx").exists():
         return True
@@ -521,12 +657,19 @@ def ensure_latex_dir(latex_dir: pathlib.Path) -> bool:
 
 
 def latex_external_dirs() -> list[pathlib.Path]:
-    """The reference-tree input directories outside the generated tree."""
+    """The reference-tree input directories outside the generated tree.
+
+    l3build searches each local texmf tree recursively (`dir//`), so nested
+    package directories such as `l3packages/xparse` are passed too.
+    """
     dirs = []
     for rel in TEX_INPUT_RELS:
         candidate = TEX_SRC / rel
         if candidate.is_dir():
             dirs.append(candidate)
+            for subdir in sorted(candidate.rglob("*")):
+                if subdir.is_dir():
+                    dirs.append(subdir)
     return dirs
 
 
@@ -595,15 +738,22 @@ def prepare_format_work(work: pathlib.Path) -> None:
             hyphen.write_text("% no patterns\n", encoding="ascii")
 
 
-def format_path(work: pathlib.Path, personality: str = "pdftex") -> pathlib.Path:
+def format_path(
+    work: pathlib.Path, personality: str = "pdftex", *, pdflatex: bool = True
+) -> pathlib.Path:
     """The cached format file for an engine personality.
 
-    pdfTeX/e-TeX share `latex.fmt`; XeTeX and LuaTeX have their own
-    `latex-xetex.fmt` / `latex-luatex.fmt` because a format records the
-    personality that wrote it (docs/08 F10).
+    pdfTeX/e-TeX share the pdftex personality but need different formats:
+    the reference `pdftex` engine is `pdflatex` (pdftexconfig before
+    latex.ltx), while `etex` is DVI-only and uses bare latex.ltx.  They get
+    `latex.fmt` and `latex-dvi.fmt` so both can live in one work directory.
+    XeTeX and LuaTeX have their own `latex-xetex.fmt` / `latex-luatex.fmt`
+    because a format records the personality that wrote it (docs/08 F10).
     """
     name = ENGINE_PERSONALITY.get(personality, personality)
     stem = FORMAT_STEMS.get(name, f"latex-{name}")
+    if name == "pdftex" and not pdflatex:
+        stem += "-dvi"
     return pathlib.Path(work) / f"{stem}.fmt"
 
 
@@ -641,13 +791,14 @@ def format_is_current(
 
 
 def use_pdflatex_format(mode: str, bundle_names: list[str] | tuple[str, ...]) -> bool:
-    """Whether the pdftex format should load pdftexconfig before latex.ltx.
+    """Whether pdftex runs should load pdftexconfig before latex.ltx.
 
-    `auto` enables the pdflatex format convention for opt-in bundles (the
-    reference `pdflatex` runs) while leaving the default base/required suite
-    on the harness's historical bare-latex.ltx format until the engine
-    provides the pdfTeX primitives (notably `\\pdfmapfile`) that the
-    `pdfoutput=1` path needs.
+    `auto` enables the pdflatex format convention for every bundle now that
+    the pdfTeX map/file primitives the `pdfoutput=1` path needs are in place.
+    `\\pdfmapfile`/`\\pdfmapline` record their entries, so the reference
+    `.tlg` transcripts' `l3backend-pdftex.def` and driver choices match.
+    The plain `etex` engine stays on the bare format: see
+    `engine_uses_pdflatex`.
     """
     if mode == "on":
         return True
@@ -655,9 +806,16 @@ def use_pdflatex_format(mode: str, bundle_names: list[str] | tuple[str, ...]) ->
         return False
     if mode != "auto":
         raise ValueError(f"unknown pdflatex-format mode: {mode}")
-    return bool(bundle_names) and all(
-        name not in DEFAULT_BUNDLES for name in bundle_names
-    )
+    return bool(bundle_names)
+
+
+def engine_uses_pdflatex(engine: str, pdflatex_format: bool) -> bool:
+    """Whether this engine's format loads pdftexconfig before latex.ltx.
+
+    The reference `pdftex` engine is `pdflatex`, while `etex` is the plain
+    e-TeX DVI engine and keeps the bare-latex format (dvips driver).
+    """
+    return pdflatex_format and engine == "pdftex"
 
 
 def format_source(
@@ -675,27 +833,39 @@ def format_source(
     primitives.  Building the format from bare `latex.ltx` starts in DVI mode
     and selects the dvips backend instead.  XeTeX and LuaTeX formats input
     `latex.ltx` directly.
+
+    l3build pins the reference runs to its default epoch 1463734800
+    (2016-05-20 09:00 UTC) with `SOURCE_DATE_EPOCH_TEX_PRIMITIVES=1`; the
+    engine reads its date only from its deterministic defaults, so the test
+    wrapper assigns TeX's date primitives to that epoch before `latex.ltx`.
     """
     latex = latex_dir / "latex.ltx"
-    if (
-        not pdflatex
-        or ENGINE_PERSONALITY.get(personality, personality) != "pdftex"
-    ):
-        return latex
-    config = TEX_SRC / "generic" / "tex-ini-files" / "pdftexconfig.tex"
-    if not config.is_file():
-        return latex
+    epoch = "\\year=2016\\month=5\\day=20\\time=540\n"
+    pdftex = ENGINE_PERSONALITY.get(personality, personality) == "pdftex"
     work.mkdir(parents=True, exist_ok=True)
-    target = work / "pdftexconfig.tex"
-    if not target.exists() or target.read_bytes() != config.read_bytes():
-        shutil.copyfile(config, target)
-    wrapper = work / "pdflatex.ini"
-    content = (
-        "% generated from pdftexconfig.tex + latex.ltx\n"
-        "\\input pdftexconfig.tex\n"
-        "\\input latex.ltx\n"
-        "\\endinput\n"
-    )
+    if pdflatex and pdftex:
+        config = TEX_SRC / "generic" / "tex-ini-files" / "pdftexconfig.tex"
+        if not config.is_file():
+            return latex
+        target = work / "pdftexconfig.tex"
+        if not target.exists() or target.read_bytes() != config.read_bytes():
+            shutil.copyfile(config, target)
+        wrapper = work / "pdflatex.ini"
+        content = (
+            "% generated from pdftexconfig.tex + latex.ltx\n"
+            f"{epoch}"
+            "\\input pdftexconfig.tex\n"
+            "\\input latex.ltx\n"
+            "\\endinput\n"
+        )
+    else:
+        wrapper = work / "l3build-epoch.ini"
+        content = (
+            "% generated from latex.ltx with l3build's fixed epoch\n"
+            f"{epoch}"
+            "\\input latex.ltx\n"
+            "\\endinput\n"
+        )
     if not wrapper.exists() or wrapper.read_text(encoding="ascii") != content:
         wrapper.write_text(content, encoding="ascii")
     return wrapper
@@ -713,7 +883,12 @@ def format_dependencies(
     source = format_source(latex_dir, work, personality, pdflatex=pdflatex)
     sources = [latex_dir / "latex.ltx", binary]
     if source != latex_dir / "latex.ltx":
-        sources.extend([source, work / "pdftexconfig.tex"])
+        sources.append(source)
+        if (
+            pdflatex
+            and ENGINE_PERSONALITY.get(personality, personality) == "pdftex"
+        ):
+            sources.append(work / "pdftexconfig.tex")
     return sources
 
 
@@ -731,7 +906,7 @@ def build_format(
     name = ENGINE_PERSONALITY.get(personality, personality)
     prepare_format_work(work)
     source = format_source(latex_dir, work, name, pdflatex=pdflatex)
-    fmt = format_path(work, name)
+    fmt = format_path(work, name, pdflatex=pdflatex)
     try:
         fmt.unlink()
     except FileNotFoundError:
@@ -753,7 +928,7 @@ def build_format(
         args += ["--input-dir", str(directory)]
     for directory in fonts:
         args += ["--font-dir", str(directory)]
-    record = texref.run(binary, args, timeout=timeout)
+    record = texref.run(binary, args, cwd=work, timeout=timeout)
     if not fmt.exists() or format_personality(fmt) != name:
         detail = (record.stdout + record.stderr).strip().splitlines()[:3]
         return False, f"{fmt.name} build: exit {record.returncode} {detail}"
@@ -792,7 +967,118 @@ def lua_feature_reason(
     return None
 
 
-def prepare_test(work: pathlib.Path, stem: str, testdir: pathlib.Path, support: pathlib.Path) -> None:
+FILE_CONTENTS_BEGIN = re.compile(
+    r"(?m)^[ \t]*\\begin\{filecontents(\*?)\}"
+    r"(?:\[([^\]]*)\])?\{([^}\n]+)\}[^\n]*\n"
+)
+FILE_CONTENTS_END = re.compile(r"(?m)^[ \t]*\\end\{filecontents\*?\}[^\n]*(?:\n|$)")
+_LEFTOVER_LOCK = threading.Lock()
+_LEFTOVER_TABLES: dict = {}
+
+
+def filecontents_blocks(text: str):
+    """The `filecontents` bodies a test writes, in document order."""
+    position = 0
+    while True:
+        begin = FILE_CONTENTS_BEGIN.search(text, position)
+        if begin is None:
+            return
+        end = FILE_CONTENTS_END.search(text, begin.end())
+        if end is None:
+            return
+        starred = begin.group(1) == "*"
+        options = {
+            item.strip()
+            for item in (begin.group(2) or "").split(",")
+            if item.strip()
+        }
+        yield (
+            begin.group(3).strip(),
+            text[begin.end():end.start()],
+            bool(options & {"force", "overwrite"}),
+            starred or "noheader" in options,
+        )
+        position = end.end()
+
+
+def filecontents_leftovers(
+    testdir: pathlib.Path,
+    stem: str,
+    dynamicfiles: tuple = (),
+) -> list:
+    """Files generated by earlier tests in the same l3build test directory.
+
+    l3build cleans only `dynamicfiles` between tests, so a file written by a
+    `filecontents` environment in an earlier (alphabetically) test survives
+    and makes a later test's `filecontents` skip regeneration.  Reproduce
+    that shared-directory state deterministically while keeping each case in
+    its own work directory.
+    """
+    key = (str(testdir), tuple(dynamicfiles))
+    with _LEFTOVER_LOCK:
+        table = _LEFTOVER_TABLES.get(key)
+        if table is None:
+            stems = sorted(path.stem for path in testdir.glob("*.lvt"))
+            index = {name: position for position, name in enumerate(stems)}
+            created: dict = {}
+            for position, name in enumerate(stems):
+                try:
+                    text = (testdir / f"{name}.lvt").read_text(
+                        encoding="utf-8", errors="replace"
+                    )
+                except OSError:
+                    continue
+                for target, body, overwrite, noheader in filecontents_blocks(text):
+                    target = target.replace("\\jobname", name).replace('"', "").strip()
+                    if "\\" in target or not target:
+                        continue
+                    # `\openout` adds `.tex` to a name whose file part has no
+                    # period (tex.web:10374), so `{one two three}` lands in
+                    # `one two three.tex`.
+                    if "." not in target.rsplit("/", 1)[-1]:
+                        target += ".tex"
+                    if any(
+                        fnmatch.fnmatch(target, pattern)
+                        for pattern in dynamicfiles
+                    ):
+                        continue
+                    history = created.setdefault(target, [])
+                    if history and not overwrite:
+                        continue
+                    header = "" if noheader else (
+                        f"%% LaTeX2e file `{target}'\n"
+                        f"%% generated by the `filecontents' environment\n"
+                        f"%% from source `{name}' on 2016/05/20.\n"
+                        f"%%\n"
+                    )
+                    history.append((position, header + body))
+            table = (index, created)
+            _LEFTOVER_TABLES[key] = table
+    index, created = table
+    position = index.get(stem)
+    if position is None:
+        return []
+    leftovers = []
+    for target, history in sorted(created.items()):
+        current = None
+        for created_at, content in history:
+            if created_at < position:
+                current = content
+            else:
+                break
+        if current is not None:
+            leftovers.append((target, current))
+    return leftovers
+
+
+def prepare_test(
+    work: pathlib.Path,
+    stem: str,
+    testdir: pathlib.Path,
+    support: pathlib.Path,
+    local_dir: pathlib.Path | None = None,
+    dynamicfiles: tuple = (),
+) -> None:
     if work.exists():
         shutil.rmtree(work)
     work.mkdir(parents=True)
@@ -800,13 +1086,50 @@ def prepare_test(work: pathlib.Path, stem: str, testdir: pathlib.Path, support: 
         for entry in sorted(support.iterdir()):
             if entry.is_file():
                 shutil.copy2(entry, work / entry.name)
+            elif entry.is_dir():
+                shutil.copytree(entry, work / entry.name, dirs_exist_ok=True)
     for entry in sorted(testdir.glob(f"{stem}.*")):
         suffix = entry.name[len(stem):]
         if suffix == ".lvt" or suffix.endswith(".tlg"):
             continue
         if entry.is_file():
             shutil.copy2(entry, work / entry.name)
+        elif entry.is_dir():
+            shutil.copytree(entry, work / entry.name, dirs_exist_ok=True)
+    # l3build copies the bundle's unpacked files into the test directory, so
+    # a `\input{|kpsewhich ...}` command sees them in `.` (and `./name`).
+    if local_dir is not None and local_dir.is_dir():
+        for entry in sorted(local_dir.iterdir()):
+            target = work / entry.name
+            if entry.is_file() and not target.exists():
+                try:
+                    os.symlink(entry, target)
+                except OSError:
+                    shutil.copy2(entry, target)
+    for target, content in filecontents_leftovers(testdir, stem, dynamicfiles):
+        path = work / target
+        if path.exists() or path.is_symlink():
+            continue
+        if path.parent != work:
+            path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8", newline="\n")
     shutil.copy2(testdir / f"{stem}.lvt", work / f"{stem}.lvt")
+    # l3build runs a configuration in a directory named `test-<config>`, and
+    # a test can refer to its own directory as `../test-<config>`.  Mirror
+    # that name when the test actually uses it, so such a relative lookup
+    # resolves in an isolated per-case directory too.
+    config = work.parent.parent.name
+    if config.startswith("config-"):
+        alias_name = f"test-{config}"
+        lvt = (work / f"{stem}.lvt").read_text(encoding="utf-8", errors="replace")
+        if f"../{alias_name}" in lvt:
+            alias = work.parent / alias_name
+            if alias.is_symlink() or alias.exists():
+                if alias.is_dir() and not alias.is_symlink():
+                    shutil.rmtree(alias)
+                else:
+                    alias.unlink()
+            alias.symlink_to(work, target_is_directory=True)
 
 
 def compare_log(
@@ -823,10 +1146,16 @@ def compare_log(
         expected_path.read_text(encoding="utf-8", errors="replace")
     )
     if any(line.strip() == "START-TEST-LOG" for line in log_text.splitlines()):
+        # A file the test wrote into its work directory is local even when a
+        # package of the same name exists in an input tree; the run happens
+        # before comparison, so the directory now tells the two apart.
+        external = set(external_names)
+        if work.is_dir():
+            external -= {entry.name for entry in work.iterdir() if entry.is_file()}
         ours = texref.normalize_transcript(
             texref.extract_test_body(log_text),
             paths=paths,
-            external_names=external_names,
+            external_names=external,
         )
     else:
         ours = ""
@@ -849,14 +1178,17 @@ def run_case(
     checkruns: int,
     timeout: float | None,
     external_names: list | tuple | set | frozenset = (),
+    local_dir: pathlib.Path | None = None,
+    dynamicfiles: tuple = (),
 ) -> tuple[str, str | None]:
     ident, label, config, stem, engine = case
     work = tests_root / label / config / stem / engine
-    prepare_test(work, stem, testdir, support)
+    prepare_test(work, stem, testdir, support, local_dir, dynamicfiles)
     personality = ENGINE_PERSONALITY[engine]
     log = work / f"{stem}.log"
     args = [
-        str(work / f"{stem}.lvt"),
+        f"{stem}.lvt",
+        "-interaction=nonstopmode",
         "--format",
         str(fmt),
         "--output-directory",
@@ -1001,6 +1333,9 @@ def main() -> int:
                 testdir,
                 support,
                 int(settings["checkruns"]),
+                bool(settings.get("checksearch", False)),
+                list(settings.get("checkdeps", [])),
+                [str(item) for item in settings.get("dynamicfiles", [])],
             )
             for case in found:
                 if wanted_files and case[3] not in wanted_files:
@@ -1038,19 +1373,23 @@ def main() -> int:
         return texref.fail(f"latex-format did not produce latex.ltx in {latex_dir}")
 
     work = pathlib.Path(args.work).resolve()
-    required_personalities = []
+    format_specs: list[tuple[str, bool]] = []
     for _, _, _, _, engine in cases:
         personality = ENGINE_PERSONALITY[engine]
-        if personality not in required_personalities:
-            required_personalities.append(personality)
+        pdflatex = engine_uses_pdflatex(engine, pdflatex_format)
+        if personality != "pdftex":
+            pdflatex = False
+        spec = (personality, pdflatex)
+        if spec not in format_specs:
+            format_specs.append(spec)
     formats = {}
-    for personality in required_personalities:
-        fmt = format_path(work, personality)
+    for personality, pdflatex in format_specs:
+        fmt = format_path(work, personality, pdflatex=pdflatex)
         if args.no_build_format:
             # Reuse a matching-named format when it is present; the name
             # carries the personality, and a missing one is still built.
             if fmt.exists():
-                formats[personality] = fmt
+                formats[(personality, pdflatex)] = fmt
                 continue
         elif format_is_current(
             fmt,
@@ -1060,10 +1399,10 @@ def main() -> int:
                 work,
                 personality,
                 binary,
-                pdflatex=pdflatex_format,
+                pdflatex=pdflatex,
             ),
         ):
-            formats[personality] = fmt
+            formats[(personality, pdflatex)] = fmt
             continue
         base_inputs = latex_inputs(latex_dir, work, [SUPPORT], extra_first=True)
         built, reason = build_format(
@@ -1074,11 +1413,11 @@ def main() -> int:
             fonts,
             build_timeout,
             personality=personality,
-            pdflatex=pdflatex_format,
+            pdflatex=pdflatex,
         )
         if not built:
             return texref.fail(reason)
-        formats[personality] = fmt
+        formats[(personality, pdflatex)] = fmt
 
     system_dirs = {}
     kpse = None if args.no_system_tex else texref.resolve_reference(None, "kpsewhich")
@@ -1088,6 +1427,12 @@ def main() -> int:
         for _, label, config, stem, _ in cases:
             key = (label, config, stem)
             if key in referenced:
+                continue
+            # l3build searches the system TeX tree only when the configuration
+            # sets `checksearch` (l3build-check.lua `TEXINPUTS`); otherwise a
+            # missing third-party package is expected to stay missing.
+            if not config_info[(label, config)][4]:
+                referenced[key] = []
                 continue
             testdir = config_info[(label, config)][1]
             try:
@@ -1105,15 +1450,26 @@ def main() -> int:
 
     tests_root = work / "cases"
     jobs = []
+    views = {}
     for ident, label, config, stem, engine in cases:
-        bundle_dir, testdir, support, checkruns = config_info[(label, config)]
+        (
+            bundle_dir,
+            testdir,
+            support,
+            checkruns,
+            _checksearch,
+            checkdeps,
+            dynamicfiles,
+        ) = config_info[(label, config)]
+        input_latex = bundle_input_view(latex_dir, label, work, views)
         extra = [support, testdir, SUPPORT, bundle_dir]
+        extra.extend(checkdeps)
         extra.extend(system_dirs.get((label, config, stem), []))
-        inputs = latex_inputs(latex_dir, work, extra)
+        inputs = latex_inputs(input_latex, work, extra)
         external_dirs = [*latex_external_dirs(), *system_dirs.get((label, config, stem), [])]
         external_names = external_file_names(
             external_dirs,
-            [work, latex_dir, support, testdir, SUPPORT, bundle_dir],
+            [work, input_latex, support, testdir, SUPPORT, bundle_dir],
         )
         jobs.append(
             (
@@ -1127,6 +1483,8 @@ def main() -> int:
                 inputs,
                 checkruns,
                 external_names,
+                input_latex,
+                tuple(dynamicfiles),
             )
         )
 
@@ -1142,12 +1500,20 @@ def main() -> int:
             inputs,
             checkruns,
             external_names,
+            input_latex,
+            dynamicfiles,
         ) = job
         personality = ENGINE_PERSONALITY[engine]
+        fmt_key = (
+            personality,
+            engine_uses_pdflatex(engine, pdflatex_format)
+            if personality == "pdftex"
+            else False,
+        )
         return run_case(
             (ident, label, config, stem, engine),
             binary=binary,
-            fmt=formats[personality],
+            fmt=formats[fmt_key],
             tests_root=tests_root,
             testdir=testdir,
             support=support,
@@ -1156,6 +1522,8 @@ def main() -> int:
             checkruns=checkruns,
             timeout=run_timeout,
             external_names=external_names,
+            local_dir=input_latex,
+            dynamicfiles=dynamicfiles,
         )
 
     results = []

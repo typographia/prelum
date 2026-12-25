@@ -25,6 +25,7 @@ Usage: tools/latex-format.py [--cli PATH] [--work DIR] [--reference-latex PATH]
 """
 
 import argparse
+import json
 import pathlib
 import re
 import shutil
@@ -157,6 +158,14 @@ def run_installer(
     return run(binary, args)
 
 
+def _installed_files(work: pathlib.Path) -> set[str]:
+    return {
+        entry.name
+        for entry in work.iterdir()
+        if entry.is_file() and not entry.name.startswith(".")
+    }
+
+
 def generate(binary: pathlib.Path, work: pathlib.Path) -> bool:
     """Run the bootstrapping installer and the base installers into work."""
     if work.exists():
@@ -197,12 +206,14 @@ def generate(binary: pathlib.Path, work: pathlib.Path) -> bool:
             print(f"FAIL {installer}: exit {done.returncode} {detail}")
             return False
 
+    owners = {name: "base" for name in _installed_files(work)}
     for relative in REQUIRED_INSTALLERS:
         script = REQUIRED_ROOT / relative
         if not script.exists():
             print(f"FAIL missing required installer source {script}")
             return False
         package_dir = script.parent
+        before = _installed_files(work)
         done = run_installer(
             binary,
             plain,
@@ -215,6 +226,23 @@ def generate(binary: pathlib.Path, work: pathlib.Path) -> bool:
             detail = (done.stdout + done.stderr).strip().splitlines()[:3]
             print(f"FAIL required {relative}: exit {done.returncode} {detail}")
             return False
+        package = pathlib.Path(relative).parts[0]
+        for name in _installed_files(work) - before:
+            owners[name] = package
+
+    # `tools/build.lua` renames the generated base file for tools tests to
+    # `.tex` (a valid empty-ish file name on systems that allow it); the
+    # verbatim tests input it as `.tex`.
+    rename = work / "rename-to-empty-base.tex"
+    if rename.exists():
+        rename.replace(work / ".tex")
+    owners.pop("rename-to-empty-base.tex", None)
+    if (work / ".tex").exists():
+        owners[".tex"] = "tools"
+    (work / ".latex-manifest.json").write_text(
+        json.dumps(owners, indent=0, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
 
     missing = [name for name in KEY_OUTPUTS if not (work / name).exists()]
     if not missing:

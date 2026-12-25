@@ -371,6 +371,8 @@ def normalize_transcript(
                 drop_fd = False
             return None
         line = raw.rstrip()
+        if re.match(r"^\\(?:openin|openout)\d\d? = ", line):
+            return None
         if line.startswith("just a message  > "):
             line = line[len("just a message  > "):]
         # l3build strips the l.<N> line number before deciding on wrapping.
@@ -444,6 +446,8 @@ def normalize_transcript(
             r"^Here is how much of .*TeX's memory you used:", line
         ):
             break
+        if line == "START-TEST-LOG":
+            continue
         if line in ("OMIT", "just a message  > OMIT"):
             skipping = True
             continue

@@ -72,15 +72,16 @@ rule AnUnvboxEndsTheParagraph {
         TheBoxListJoinsTheVerticalList(it)
 }
 
-rule AnUnvboxIsRefusedInAnHbox {
+rule AnUnvboxInAnHboxClosesTheBox {
     when: UnvboxSeenInRestrictedHorizontalMode(it)
 
     ensures:
-        -- head_for_vmode calls off_save here, which closes the box with a
-        -- "Missing }" recovery; Prelum reports the command instead, as it
-        -- does for \vskip and \hrule inside an \hbox.
-        NoNodeIsAppended(it)
-        TheDiagnosticIs(it, CantUseInHorizontalMode)
+        -- head_for_vmode in restricted horizontal mode calls off_save
+        -- (tex.web:21160, 21164): TeX inserts the `}` that closes the \hbox,
+        -- re-reads \unvbox in the enclosing mode, and unboxes the box there
+        -- (tex.web:21330).  The document's own closing brace is then extra.
+        TheDiagnosticIs(it, MissingBrace)
+        TheBoxIsUnboxedInTheEnclosingMode(it)
 }
 
 rule AnUnvboxLeavesThePrevDepthAlone {
