@@ -28,7 +28,7 @@ incremental cache/diff code yet.
 empty — `latex-testfiles` 1785 passed / 0 known, `xetex-tests` 4 / 0,
 `pdftex-tests` 4 / 0 (4 visible fixture skips), `luatex-tests` 1 / 0.
 Primitives: tex 322/322, eTeX 72/72, pdfTeX 481/546, XeTeX 494/494,
-LuaTeX 52/173.  `prelum-expand`/`input`/`par`/`font-tfm`/`pdf`/`svg`, CLI
+LuaTeX 120/173.  `prelum-expand`/`input`/`par`/`font-tfm`/`pdf`/`svg`, CLI
 with `--features lua,pdf`, tools unit tests (277), obligations
 (1387/1387), clippy and wasm checks are green.  **Still red:** `trip.py`
 (the alignment preamble loop at `trip.tex:337` is fixed and the second pass
@@ -2182,7 +2182,15 @@ below keep their measured counts; this paragraph is the current scoreboard.
   `\toksapp`/`\tokspre` combine forms (`e` expands, `g`/`x` assign
   globally), `\scantextokens`, `\begincsname`, `\csstring` and
   `\letcharcode`, with `tests/luatex_toks.rs` (9 tests).  The primitive
-  ledger is now 52/173 for LuaTeX.  Remaining in this area: `\scantokens`
+  ledger is now **120/173** for LuaTeX.  68 parameter-family names followed
+  as eqtb slots: the `assign_int` group (hyphenation/math/shaping/draft/
+  synctex/protrusion), the twelve direction/direction-mode codes
+  (`textdir`, `pagedir`, `bodydir`, …), the seven page/px dimensions
+  (`pagewidth`, `pageheight`, offsets, `pxdimen`) and `mathsurroundskip`
+  glue; format layout version is 19, and `tests/luatex_params.rs` covers
+  assignment and group restore.  The remaining 53 names are the
+  command-shaped groups (math styles, alignment marks, ghosts, resources,
+  Lua callbacks, backends).  Remaining in the token area: `\scantokens`
   (and by extension `\scantextokens`) inside `\edef` still runs away when
   the inserted source ends — the pseudo-file EOF must resume the enclosing
   definition scan instead of ending it; `\scanxtokens` is absent from the
