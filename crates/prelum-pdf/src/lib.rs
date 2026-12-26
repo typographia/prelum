@@ -58,6 +58,13 @@ pub trait Fonts {
         None
     }
 
+    /// The PDF driver's fake slant/extend transform for `font`, when its map
+    /// line carried `SlantFont`/`ExtendFont` (pdftexdir/mapfile.c).  `None`
+    /// leaves the program's own `FontMatrix`.
+    fn type1_transform(&self, _font: &Font) -> Option<(f64, f64)> {
+        None
+    }
+
     /// The OpenType/TrueType program to embed for `font`, when text should be
     /// set in a Type 0 font instead of outlines.
     fn open_type_program(&self, _font: &Font) -> Option<OpenTypeProgram<'_>> {
@@ -1363,6 +1370,11 @@ impl Renderer<'_> {
             encoding,
             units_per_em,
         } = face;
+        let transform = fonts.type1_transform(font);
+        let base_name = match transform {
+            Some((slant, extend)) => font::fake_font_name(&base_name, slant, extend),
+            None => base_name,
+        };
         let mut file_dict = Dictionary::new();
         file_dict.set("Length1", object::number(program.length1 as f64));
         file_dict.set("Length2", object::number(program.length2 as f64));
@@ -1419,14 +1431,15 @@ impl Renderer<'_> {
         font_dict.set("Widths", object::array(widths_array));
         font_dict.set("Encoding", object::dictionary(encoding_dict));
         font_dict.set("FontDescriptor", object::reference(descriptor_id));
-        if units_per_em != 1000 {
+        if transform.is_some() || units_per_em != 1000 {
             let scale = 1.0 / f64::from(units_per_em);
+            let (slant, extend) = transform.unwrap_or((0.0, 1.0));
             font_dict.set(
                 "FontMatrix",
                 object::array(vec![
-                    object::number(scale),
+                    object::number(scale * extend),
                     object::number(0.0),
-                    object::number(0.0),
+                    object::number(scale * slant * extend),
                     object::number(scale),
                     object::number(0.0),
                     object::number(0.0),

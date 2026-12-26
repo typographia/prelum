@@ -608,3 +608,20 @@ mod tests {
         assert_eq!(sanitize_name(b"   ", b"x"), "Font");
     }
 }
+
+/// The PostScript name pdfTeX gives a fake-transformed font: the base name
+/// with `-Slant_<1000×>` and/or `-Extend_<1000×>` appended
+/// (pdftexdir/mapfile.c, `new_font_name`).
+pub(crate) fn fake_font_name(base: &str, slant: f64, extend: f64) -> String {
+    let mut name = base.to_string();
+    if slant != 0.0 {
+        name.push_str(&format!("-Slant_{}", (slant * 1000.0).round() as i64));
+    }
+    if extend != 1.0 {
+        name.push_str(&format!("-Extend_{}", (extend * 1000.0).round() as i64));
+    }
+    name
+}
+
+#[cfg(test)]
+mod fake_name_tests { use super::fake_font_name; #[test] fn a_fake_font_name_names_its_transform() { assert_eq!(fake_font_name("ABCDEF+CMR10", 0.167, 1.0), "ABCDEF+CMR10-Slant_167"); assert_eq!(fake_font_name("ABCDEF+CMR10", 0.0, 0.5), "ABCDEF+CMR10-Extend_500"); assert_eq!(fake_font_name("ABCDEF+CMR10", -0.1, 1.2), "ABCDEF+CMR10-Slant_-100-Extend_1200"); assert_eq!(fake_font_name("CMR10", 0.0, 1.0), "CMR10"); } }

@@ -3331,7 +3331,7 @@ the `harness` gate.  A missing prerequisite is a visible `SKIP <reason>` and
   made the leaders glue check mode-aware, recovered `\unvbox` through
   `off_save` before scanning its register, and gave `plain()` its 8.9in
   `\vsize`.
-- [ ] **pdfTeX reference-test gaps.**  `tools/pdftex-tests.py` reports:
+- [x] **pdfTeX reference-test gaps.**  `tools/pdftex-tests.py` reports:
   `expanded.tex` — **passes (2026-12-26)**: the transcript is compared from
   the document's own `START` through its `END` marker, so the file-close
   trace after `END` is no longer part of the test; `fileread.tex` — its
@@ -3345,6 +3345,12 @@ the `harness` gate.  A missing prerequisite is a visible `SKIP <reason>` and
   font maps and M8 PDF output).  `jpgcopy`, `pdfimage`, `pdfobjfile` and
   `pdfreuse` are skipped until the sparse reference checkout provides
   `basic.tex` and their fixtures.
+  *Status 2026-12-26:* the ledger is empty: the four available tests pass
+  and the four fixture-dependent ones skip visibly.  The harness now runs the
+  pdfTeX tests with `-T pdf` and the system TFM/Type1/encoding search paths;
+  `mapnumber.tex` reads `SlantFont`/`ExtendFont` into the PDF `FontMatrix`
+  and BaseFont suffix, and `fileread.tex` loads a vector encoding whose
+  opening bracket is glued to its name.
 - [x] **XeTeX reference-test gaps.**  `tools/xetex-tests.py` now passes
   `filedump.tex`: the `%.2X` uppercase hex fix
   (`texk/web2c/lib/texmfmp.c:3718,3736`, covered by

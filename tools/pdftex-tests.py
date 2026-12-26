@@ -20,6 +20,7 @@ Usage: tools/pdftex-tests.py [--cli PATH] [--work DIR] [--timeout SECONDS]
 from __future__ import annotations
 
 import argparse
+import functools
 import pathlib
 import re
 import shutil
@@ -45,6 +46,58 @@ def copy_test(name: str, work: pathlib.Path) -> None:
     shutil.copy2(TESTS / name, work / name)
 
 
+TDS_FONT_ROOTS = {
+    "type1": (
+        "/usr/share/texlive/texmf-dist/fonts/type1",
+        "/usr/share/texmf/fonts/type1",
+        "/usr/local/texlive/texmf-dist/fonts/type1",
+        "C:/msys64/ucrt64/share/texmf-dist/fonts/type1",
+        "C:/msys64/mingw64/share/texmf-dist/fonts/type1",
+    ),
+    "enc": (
+        "/usr/share/texlive/texmf-dist/fonts/enc",
+        "/usr/share/texmf/fonts/enc",
+        "/usr/local/texlive/texmf-dist/fonts/enc",
+        "C:/msys64/ucrt64/share/texmf-dist/fonts/enc",
+        "C:/msys64/mingw64/share/texmf-dist/fonts/enc",
+    ),
+}
+
+
+def dirs_with_suffix(roots, suffix: str) -> list[pathlib.Path]:
+    """Every directory under `roots` that holds a file with `suffix`."""
+    found: list[pathlib.Path] = []
+    seen = set()
+    for root in roots:
+        path = pathlib.Path(root)
+        if not path.is_dir():
+            continue
+        for file in path.rglob(f"*{suffix}"):
+            parent = file.parent.resolve()
+            if parent not in seen:
+                seen.add(parent)
+                found.append(parent)
+    return found
+
+
+@functools.cache
+def font_args() -> tuple[str, ...]:
+    """The font/encoding search paths the reference tests' system TeX has."""
+    args: list[str] = []
+    seen = set()
+    for directory in (
+        *texref.tfm_font_dirs(),
+        *dirs_with_suffix(TDS_FONT_ROOTS["type1"], ".pfb"),
+    ):
+        directory = directory.resolve()
+        if directory not in seen:
+            seen.add(directory)
+            args.extend(("--font-dir", str(directory)))
+    for directory in dirs_with_suffix(TDS_FONT_ROOTS["enc"], ".enc"):
+        args.extend(("--encoding-dir", str(directory)))
+    return tuple(args)
+
+
 def run_ini(binary: pathlib.Path, work: pathlib.Path, stem: str, timeout: float):
     return texref.run(
         binary,
@@ -55,6 +108,12 @@ def run_ini(binary: pathlib.Path, work: pathlib.Path, stem: str, timeout: float)
             str(work),
             "--jobname",
             stem,
+            # These are the pdfTeX driver tests: the document's own
+            # `\pdfoutput=1` asks for a PDF, and the CLI's default target is
+            # the scene.
+            "-T",
+            "pdf",
+            *font_args(),
         ],
         cwd=work,
         timeout=timeout,
@@ -159,9 +218,9 @@ def check_fileread(work: pathlib.Path, binary: pathlib.Path, timeout: float):
     data = pdf.read_bytes()
     if len(re.findall(rb"/FontFile ", data)) != 2:
         return "failed", "expected two embedded fonts"
-    if not re.search(rb"/BaseFont /[A-Z]*\+CMR10", data):
+    if not re.search(rb"/BaseFont\s*/[A-Z]*\+CMR10", data):
         return "failed", "missing embedded CMR10"
-    if not re.search(rb"/BaseFont /[A-Z]*\+LMRoman10-Regular", data):
+    if not re.search(rb"/BaseFont\s*/[A-Z]*\+LMRoman10-Regular", data):
         return "failed", "missing embedded LMRoman10-Regular"
     if b"/Differences" not in data:
         return "failed", "missing the re-encoded font differences"
@@ -187,12 +246,12 @@ def check_mapnumber(work: pathlib.Path, binary: pathlib.Path, timeout: float):
         return "failed", "no PDF file was written"
     data = pdf.read_bytes()
     for pattern, label in (
-        (rb"/BaseFont /[A-Z]*\+CMR10-Slant_167", "Slant_167 font name"),
-        (rb"/BaseFont /[A-Z]*\+CMR10-Extend_500", "Extend_500 font name"),
-        (rb"/BaseFont /[A-Z]*\+CMR10-Slant_-100-Extend_1200", "combined font name"),
-        (rb"^/FontMatrix \[0\.001 0 0\.000167 0\.001 0 0 \]", "slant FontMatrix"),
-        (rb"^/FontMatrix \[0\.0005 0 0 0\.001 0 0 \]", "extend FontMatrix"),
-        (rb"^/FontMatrix \[0\.0012 0 -0\.00012 0\.001 0 0 \]", "combined FontMatrix"),
+        (rb"/BaseFont\s*/[A-Z]*\+CMR10-Slant_167", "Slant_167 font name"),
+        (rb"/BaseFont\s*/[A-Z]*\+CMR10-Extend_500", "Extend_500 font name"),
+        (rb"/BaseFont\s*/[A-Z]*\+CMR10-Slant_-100-Extend_1200", "combined font name"),
+        (rb"/FontMatrix\s*\[0\.001 0 0\.000167 0\.001 0 0\s*\]", "slant FontMatrix"),
+        (rb"/FontMatrix\s*\[0\.0005 0 0 0\.001 0 0\s*\]", "extend FontMatrix"),
+        (rb"/FontMatrix\s*\[0\.0012 0 -0\.00012 0\.001 0 0\s*\]", "combined FontMatrix"),
     ):
         if not re.search(pattern, data, re.MULTILINE):
             return "failed", f"missing {label}"
