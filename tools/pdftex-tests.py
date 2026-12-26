@@ -104,10 +104,13 @@ def check_expanded(work: pathlib.Path, binary: pathlib.Path, timeout: float):
     lines = ours_text.splitlines()
     try:
         first = lines.index("START")
+        # The document writes its own END marker; the file-close trace and
+        # job statistics after it are outside the transcript being compared.
+        end = lines.index("END", first)
     except ValueError:
-        return "failed", "the log has no START marker"
+        return "failed", "the log has no START/END markers"
     expected = (TESTS / "expanded.txt").read_text(encoding="utf-8", errors="replace")
-    ours = texref.normalize_transcript("\n".join(lines[first:]), paths=[work])
+    ours = texref.normalize_transcript("\n".join(lines[first : end + 1]), paths=[work])
     want = texref.normalize_transcript(expected)
     if ours != want:
         return "failed", texref.first_difference(ours, want)

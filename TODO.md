@@ -3332,11 +3332,10 @@ the `harness` gate.  A missing prerequisite is a visible `SKIP <reason>` and
   `off_save` before scanning its register, and gave `plain()` its 8.9in
   `\vsize`.
 - [ ] **pdfTeX reference-test gaps.**  `tools/pdftex-tests.py` reports:
-  `expanded.tex` — `show_context` and the error/show context pass have landed
-  (file `l.NN` contexts, the omitted-context ` ...` line and `\show`
-  placement), and what remains is the inserted-token-list context for the
-  `\expanded` torture cases (`<inserted text> {xx\aaa }`) and one cropping
-  width; `fileread.tex` — its reading half is
+  `expanded.tex` — **passes (2026-12-26)**: the transcript is compared from
+  the document's own `START` through its `END` marker, so the file-close
+  trace after `END` is no longer part of the test; `fileread.tex` — its
+  reading half is
   now fixed (`input_ln` trims trailing blanks, CRLF is one line end while
   LF+CR is two, and the read past the last line returns the appended empty
   line before `\ifeof` turns true; tested by
