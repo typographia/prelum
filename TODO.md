@@ -24,6 +24,20 @@ primitives tex 322/322, eTeX 72/72, pdfTeX 429/546, XeTeX 494/494, LuaTeX
 trip agreement 72/197; plain 7/7, LaTeX corpus 6/6; no PDF output; no
 incremental cache/diff code yet.
 
+**Current status (2026-12-27, measured):** all four reference ledgers are
+empty — `latex-testfiles` 1785 passed / 0 known, `xetex-tests` 4 / 0,
+`pdftex-tests` 4 / 0 (4 visible fixture skips), `luatex-tests` 1 / 0.
+Primitives: tex 322/322, eTeX 72/72, pdfTeX 481/546, XeTeX 494/494,
+LuaTeX 40/173.  `prelum-expand`/`input`/`par`/`font-tfm`/`pdf`/`svg`, CLI
+with `--features lua,pdf`, tools unit tests (277), obligations
+(1387/1387), clippy and wasm checks are green.  **Still red:** `trip.py`
+(the alignment preamble loop at `trip.tex:337` is fixed and the second pass
+now runs to EOF, but `\end` on line 442 sits inside incomplete conditionals
+in our recovery and is skipped, so the nonstop run ends with "no legal
+`\end` found" instead of `EndOfInput`) and `etrip.py` (first normalized difference at line 315: extra page
+numbers `1 (l.243) 0 (l.244) 1 (l.245)`).  The historical status blocks
+below keep their measured counts; this paragraph is the current scoreboard.
+
 ## P0 — Stabilise the baseline and unlock measurement
 
 - [x] **P0-W1 — Fix workspace regressions and e-Trip ligature mismatch.**
@@ -3280,6 +3294,10 @@ the `harness` gate.  A missing prerequisite is a visible `SKIP <reason>` and
   `tools/xetex-tests.py` (`tools/xetex-tests.baseline`),
   `tools/luatex-tests.py` (`tools/luatex-tests.baseline`), all wired into
   `tools/gates.py` with visible skips when fixtures are absent.
+  *Status 2026-12-27:* all four ledgers are empty; `trip.py` is the one
+  remaining red gate (the second pass reaches EOF with `\end` inside
+  incomplete conditionals, so nonstop mode aborts with "no legal `\end`
+  found").
 - [x] **Drive `tools/latex-testfiles.baseline` down.**  Every entry removed
   means the engine, macros and transcript match the reference `.tlg`; every
   pass is reported by the gate so it is removed in the same change.  Two
