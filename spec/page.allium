@@ -409,7 +409,10 @@ rule TheLastPageIsShippedAtEnd {
         -- The penalty is `-@'10000000000`, not `-10000`: it is below
         -- LaTeX's `-\@MM`, so an output routine can hold the last page
         -- instead of shipping it, which is how a document with nothing on
-        -- the page produces no page at all.
+        -- the page produces no page at all.  A whatsit is page content for
+        -- this test: it is linked before the eject, so a document that ends
+        -- after `\write-1{...}` still ships the page and runs the write
+        -- (the pdfTeX `cnfline` test).
         TheRemainingPageIsShipped(it)
         AnEmptyPageIsNotShipped(it)
 }
