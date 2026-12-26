@@ -3280,7 +3280,7 @@ the `harness` gate.  A missing prerequisite is a visible `SKIP <reason>` and
   `tools/xetex-tests.py` (`tools/xetex-tests.baseline`),
   `tools/luatex-tests.py` (`tools/luatex-tests.baseline`), all wired into
   `tools/gates.py` with visible skips when fixtures are absent.
-- [ ] **Drive `tools/latex-testfiles.baseline` down.**  Every entry removed
+- [x] **Drive `tools/latex-testfiles.baseline` down.**  Every entry removed
   means the engine, macros and transcript match the reference `.tlg`; every
   pass is reported by the gate so it is removed in the same change.  Two
   burn-downs have taken it from 1785 to 1747.  The first removed
@@ -3324,6 +3324,13 @@ the `harness` gate.  A missing prerequisite is a visible `SKIP <reason>` and
   spacing/box-dump details, multicol badness, lthooks trace details and
   shared-fixture gaps; the gate must still run with system TeX so packages
   resolve.
+  *Status 2026-12-26:* the ledger is **empty**; the full default sweep is
+  1785 passed, 0 known failures.  The last round seeded l3build's
+  `filecontents` leftovers from earlier stems, froze the paragraph's
+  hyphenation minima at `\new_graf`, skipped punctuation at a word's start,
+  made the leaders glue check mode-aware, recovered `\unvbox` through
+  `off_save` before scanning its register, and gave `plain()` its 8.9in
+  `\vsize`.
 - [ ] **pdfTeX reference-test gaps.**  `tools/pdftex-tests.py` reports:
   `expanded.tex` — `show_context` and the error/show context pass have landed
   (file `l.NN` contexts, the omitted-context ` ...` line and `\show`
@@ -3339,13 +3346,20 @@ the `harness` gate.  A missing prerequisite is a visible `SKIP <reason>` and
   font maps and M8 PDF output).  `jpgcopy`, `pdfimage`, `pdfobjfile` and
   `pdfreuse` are skipped until the sparse reference checkout provides
   `basic.tex` and their fixtures.
-- [ ] **XeTeX reference-test gaps.**  `tools/xetex-tests.py` now passes
+- [x] **XeTeX reference-test gaps.**  `tools/xetex-tests.py` now passes
   `filedump.tex`: the `%.2X` uppercase hex fix
   (`texk/web2c/lib/texmfmp.c:3718,3736`, covered by
   `xetex_has_the_same_readers`) and the input-file transcript trace
   (tex.web:10392, 24386) together match the reference log.  What remains is
   `badbmp.tex` (`\XeTeXpicfile` is not implemented yet); `bug73.tex` and
   `ctrlsym.tex` wait for the shared `web2c/tests` basic-format fixture.
+  *Status 2026-12-26:* all four cases pass and the ledger is empty.
+  `\XeTeXpicfile` reports XeTeX's "Unable to load picture or PDF file" for
+  an undecodable header (badbmp); `\everyvbox`/`\everyhbox` are read as a
+  box's first tokens and `\tracingmacros>1` traces them (bug73); and
+  `\csname` shares the single-character namespace, with a XeTeX BMP scalar
+  a character constant and a non-BMP scalar a hashed two-unit name
+  (ctrlsym).
 - [x] **LuaTeX personality and Lua format builds.**  `Personality::LuaTeX`
   (format byte 2) is UTF-8 like XeTeX, binds the union of the pdfTeX and
   LuaTeX primitive masks, and makes `\outputmode` an assignable integer
