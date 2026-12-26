@@ -76,7 +76,6 @@ aligntab
 automaticdiscretionary
 automatichyphenmode
 automatichyphenpenalty
-begincsname
 bodydir
 bodydirection
 boxdir
@@ -89,15 +88,12 @@ crampeddisplaystyle
 crampedscriptscriptstyle
 crampedscriptstyle
 crampedtextstyle
-csstring
 discretionaryligaturemode
 draftmode
 dviextension
 dvifeedback
 dvivariable
 endlocalcontrol
-etoksapp
-etokspre
 exceptionpenalty
 expandglyphsinfont
 explicitdiscretionary
@@ -107,8 +103,6 @@ fontid
 formatname
 gleaders
 glyphdimensionsmode
-gtoksapp
-gtokspre
 hjcode
 hyphenationbounds
 hyphenationmin
@@ -123,7 +117,6 @@ lastypos
 latelua
 lateluafunction
 leftghost
-letcharcode
 linedir
 linedirection
 localbrokenpenalty
@@ -190,16 +183,11 @@ pxdimen
 rightghost
 saveboxresource
 savepos
-scantextokens
 setfontid
 shapemode
 synctex
 textdir
 textdirection
-toksapp
-tokspre
 tracingfonts
 useboxresource
 variablefam
-xtoksapp
-xtokspre

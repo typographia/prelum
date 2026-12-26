@@ -28,7 +28,7 @@ incremental cache/diff code yet.
 empty — `latex-testfiles` 1785 passed / 0 known, `xetex-tests` 4 / 0,
 `pdftex-tests` 4 / 0 (4 visible fixture skips), `luatex-tests` 1 / 0.
 Primitives: tex 322/322, eTeX 72/72, pdfTeX 481/546, XeTeX 494/494,
-LuaTeX 40/173.  `prelum-expand`/`input`/`par`/`font-tfm`/`pdf`/`svg`, CLI
+LuaTeX 52/173.  `prelum-expand`/`input`/`par`/`font-tfm`/`pdf`/`svg`, CLI
 with `--features lua,pdf`, tools unit tests (277), obligations
 (1387/1387), clippy and wasm checks are green.  **Still red:** `trip.py`
 (the alignment preamble loop at `trip.tex:337` is fixed and the second pass
@@ -2178,6 +2178,15 @@ below keep their measured counts; this paragraph is the current scoreboard.
   host hooks for real positive-table `tex.sprint(table, ...)` tokenization;
   existing `target/release/prelum` lacks the `lua` feature so
   `tools/lua-replay.py --cli target/release/prelum` SKIPs (CLI not rebuilt);
+  *Status 2026-12-27:* LuaTeX token-list primitives landed: the eight
+  `\toksapp`/`\tokspre` combine forms (`e` expands, `g`/`x` assign
+  globally), `\scantextokens`, `\begincsname`, `\csstring` and
+  `\letcharcode`, with `tests/luatex_toks.rs` (9 tests).  The primitive
+  ledger is now 52/173 for LuaTeX.  Remaining in this area: `\scantokens`
+  (and by extension `\scantextokens`) inside `\edef` still runs away when
+  the inserted source ends — the pseudo-file EOF must resume the enclosing
+  definition scan instead of ending it; `\scanxtokens` is absent from the
+  reference tree's command list.
   `luaimage.tex` still blocked by expand/CLI `\pdfvariable` in `\edef` and
   undefined `\pdfximage`/`\pdfrefximage`/`\pdflastximage` aliases; wider
   LuaTeX primitive groups/testfile engine mapping remain open.
