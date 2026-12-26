@@ -3372,7 +3372,7 @@ the `harness` gate.  A missing prerequisite is a visible `SKIP <reason>` and
   `--lua` is allowed with `-ini` so a LuaTeX format can run `\directlua`
   before `\dump` (a format carries tokens, not Lua state).  Test:
   `the_luatex_personality_keeps_pdf_names_and_adds_luatex_ones`.
-- [ ] **LuaTeX reference suite.**  `tools/luatex-tests.py` runs
+- [x] **LuaTeX reference suite.**  `tools/luatex-tests.py` runs
   `luatexdir/tests/luaimage.tex` under `--personality luatex --lua`, using
   the supplemented fixtures in `tools/fixtures/web2c-tests/` (`basic.tex`,
   `dump-basic.tex`, `1-4.jpg`, `B.pdf`, `lily-ledger-broken.png`).  The
@@ -3380,6 +3380,9 @@ the `harness` gate.  A missing prerequisite is a visible `SKIP <reason>` and
   primitive group; drive the nine LuaTeX groups from `luatexdir/tex/*.c`
   and `latex-testfiles.py --config config-TU`, deleting the ledger entry as
   each lands.
+  *Status 2026-12-26:* `tools/luatex-tests.py` passes `luaimage.tex`
+  (1 passed, 0 known failures); all four reference suites now have empty
+  ledgers.
 
 - [x] **Real-font reference run via a local MSYS2 TeX Live tree.**  The font
   discovery in latex-corpus.py/latex-testfiles.py and kpsewhich lookup in
