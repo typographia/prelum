@@ -28,7 +28,7 @@ incremental cache/diff code yet.
 empty — `latex-testfiles` 1785 passed / 0 known, `xetex-tests` 4 / 0,
 `pdftex-tests` 4 / 0 (4 visible fixture skips), `luatex-tests` 1 / 0.
 Primitives: tex 322/322, eTeX 72/72, pdfTeX 481/546, XeTeX 494/494,
-LuaTeX 137/173.  `prelum-expand`/`input`/`par`/`font-tfm`/`pdf`/`svg`, CLI
+LuaTeX 173/173 (all command names implemented; semantic caveats in LUA-01 status).  `prelum-expand`/`input`/`par`/`font-tfm`/`pdf`/`svg`, CLI
 with `--features lua,pdf`, tools unit tests (277), obligations
 (1387/1387), clippy and wasm checks are green.  **Still red:** `trip.py`
 (the alignment preamble loop at `trip.tex:337` is fixed and the second pass
@@ -2182,7 +2182,37 @@ below keep their measured counts; this paragraph is the current scoreboard.
   `\toksapp`/`\tokspre` combine forms (`e` expands, `g`/`x` assign
   globally), `\scantextokens`, `\begincsname`, `\csstring` and
   `\letcharcode`, with `tests/luatex_toks.rs` (9 tests).  The primitive
-  ledger is now **137/173** for LuaTeX.  68 parameter-family names followed
+  ledger is now **173/173** for LuaTeX: every primitive name in the
+  reference command table is implemented.  The final 36-name sweep landed
+  explicit/automatic discretionaries with language hyphen characters and
+  `\hyphenpenaltymode` penalty selection (Discretionary nodes now carry an
+  optional fixed penalty), the six hyphen-data parameters (`\prehyphenchar`,
+  `\posthyphenchar`, `\preexhyphenchar`, `\postexhyphenchar`,
+  `\hyphenationmin`, `\hjcode`), empty rules (`\nohrule`/`\novrule`;
+  Rule has an `empty` subtype and format version is now 20),
+  `\formatname`, `\luatexbanner`, obsolete `\mathoption`,
+  `\saveboxresource`/`\useboxresource`/`\lastsavedboxresourceindex`,
+  `\endlocalcontrol`, `\pdfextension`/`\pdffeedback`,
+  `\dviextension`/`\dvifeedback`/`\dvivariable`, Lua callbacks
+  (`\luadef`, `\luafunction`, `\luafunctioncall`, `\luabytecode`,
+  `\luabytecodecall`, `\latelua`, `\lateluafunction`), immediate
+  assignments (`\immediateassignment`, `\immediateassigned`), local
+  paragraph boxes (`\localleftbox`, `\localrightbox`), ghost glyph
+  commands (`\leftghost`, `\rightghost`) and `\gleaders`.
+  Caveats still open on the new surface: hyphen-data values are stored and
+  readable, but the paragraph builder does not yet consume per-language
+  hyphen characters/min/hjcode (it still uses the font hyphen and global
+  minima); local boxes are inserted after line breaking rather than
+  reducing line widths inside the breaker and are not group-saved;
+  ghosts consume their character but do not yet participate in lig/kern;
+  `\gleaders` is recorded as a distinct leader kind but renders like
+  `\leaders` (no page-grid alignment yet); `\latelua` runs at scan time
+  rather than at shipout; `\immediateassignment(s)` works on the normal
+  interpreter path but not during `\edef` expansion; box resources are
+  stored/placed as engine boxes rather than PDF form XObjects;
+  `\pdffeedback` implements the common integer/string queries with 0 for
+  font/page object numbers.  Earlier in the sweep 68 parameter-family names
+  followed
   as eqtb slots: the `assign_int` group (hyphenation/math/shaping/draft/
   synctex/protrusion), the twelve direction/direction-mode codes
   (`textdir`, `pagedir`, `bodydir`, …), the seven page/px dimensions
