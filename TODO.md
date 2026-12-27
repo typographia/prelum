@@ -31,10 +31,11 @@ Primitives: tex 322/322, eTeX 72/72, pdfTeX 481/546, XeTeX 494/494,
 LuaTeX 173/173 (all command names implemented; semantic caveats in LUA-01 status).  `prelum-expand`/`input`/`par`/`font-tfm`/`pdf`/`svg`, CLI
 with `--features lua,pdf`, tools unit tests (277), obligations
 (1387/1387), clippy and wasm checks are green.  **Still red:** `trip.py`
-(the alignment preamble loop at `trip.tex:337` is fixed and the second pass
-now runs to EOF, but `\end` on line 442 sits inside incomplete conditionals
-in our recovery and is skipped, so the nonstop run ends with "no legal
-`\end` found" instead of `EndOfInput`) and `etrip.py` (first normalized difference at line 315: extra page
+(the alignment preamble loop at `trip.tex:337`, the `\def\a}` missing-brace
+case, and outer-macro runaway recovery are fixed; the second pass now
+advances past line 380, but alignment-preamble recovery around lines
+407-420 leaves it scanning to EOF without reaching `\end`, so the nonstop
+run ends with "no legal `\end` found" instead of `EndOfInput`) and `etrip.py` (first normalized difference at line 315: extra page
 numbers `1 (l.243) 0 (l.244) 1 (l.245)`).  The historical status blocks
 below keep their measured counts; this paragraph is the current scoreboard.
 
@@ -2237,9 +2238,9 @@ below keep their measured counts; this paragraph is the current scoreboard.
   "File ended" recovery, so `\scantokens` and `\scantextokens` expand
   inside `\edef` (`tests/luatex_more.rs`); `\scanxtokens` is absent from
   the reference tree's command list.
-  `luaimage.tex` still blocked by expand/CLI `\pdfvariable` in `\edef` and
-  undefined `\pdfximage`/`\pdfrefximage`/`\pdflastximage` aliases; wider
-  LuaTeX primitive groups/testfile engine mapping remain open.
+  Note: `\scantokens`/`\scantextokens` inside `\edef` now work (pseudo-file
+  close events no longer trigger the defining EOF recovery); `luaimage.tex`
+  now passes in the luatex gate.
   *Status 2026-12-22 (pdfvariable/image aliases/glet):* `prelum-expand` now
   expands `\pdfvariable compresslevel`/`minorversion` to assignable private
   integer parameters (even inside `\edef`), implements LuaTeX `\glet`, and
