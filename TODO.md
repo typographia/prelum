@@ -2232,11 +2232,11 @@ below keep their measured counts; this paragraph is the current scoreboard.
   discretionaries, ghosts/local boxes, box/image resources, Lua callbacks,
   backends, `\formatname`, `\mathoption`, `\luatexbanner`,
   `\gleaders`, `\nohrule`/`\novrule`, hyphenation data,
-  `\immediateassignment`, resource boxes).  Remaining in the token area: `\scantokens`
-  (and by extension `\scantextokens`) inside `\edef` still runs away when
-  the inserted source ends — the pseudo-file EOF must resume the enclosing
-  definition scan instead of ending it; `\scanxtokens` is absent from the
-  reference tree's command list.
+  `\immediateassignment`, resource boxes).  The token-area gap is now
+  closed: a pseudo-file close event no longer triggers the defining
+  "File ended" recovery, so `\scantokens` and `\scantextokens` expand
+  inside `\edef` (`tests/luatex_more.rs`); `\scanxtokens` is absent from
+  the reference tree's command list.
   `luaimage.tex` still blocked by expand/CLI `\pdfvariable` in `\edef` and
   undefined `\pdfximage`/`\pdfrefximage`/`\pdflastximage` aliases; wider
   LuaTeX primitive groups/testfile engine mapping remain open.
