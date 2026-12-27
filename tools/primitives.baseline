@@ -70,15 +70,11 @@ pdfxformname
 pdfximagebbox
 
 # LuaTeX extras
-alignmark
-aligntab
 automaticdiscretionary
-copyfont
 dviextension
 dvifeedback
 dvivariable
 endlocalcontrol
-expandglyphsinfont
 explicitdiscretionary
 formatname
 gleaders
@@ -86,7 +82,6 @@ hjcode
 hyphenationmin
 immediateassigned
 immediateassignment
-insertht
 lastsavedboxresourceindex
 latelua
 lateluafunction
