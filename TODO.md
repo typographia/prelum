@@ -2212,7 +2212,27 @@ below keep their measured counts; this paragraph is the current scoreboard.
   interpreter path but not during `\edef` expansion; box resources are
   stored/placed as engine boxes rather than PDF form XObjects;
   `\pdffeedback` implements the common integer/string queries with 0 for
-  font/page object numbers.  Earlier in the sweep 68 parameter-family names
+  font/page object numbers.
+  *Status 2026-12-27 (follow-up):* the semantic caveats above were closed:
+  hyphenation consumes per-language pre/post hyphen characters,
+  `\hyphenationmin` and `\hjcode` (including its length codes and adjusted
+  minima); local boxes narrow the measure inside the breaker and are
+  group-saved; ghosts kern as LuaTeX's kerning stage does and their markers
+  are stripped from packed boxes; `\gleaders` aligns copies to the
+  shipped-box origin in DVI and scene; `\latelua`/`\lateluafunction` run
+  at shipout after expanding their stored tokens;
+  `\immediateassignment(s)` execute prefixed assignments during `\edef`
+  expansion; `\pdffeedback` hands out nonzero font/page object numbers;
+  `\pdfextension` gained `refobj`, `fontattr`, `names` and `trailer`;
+  placed box resources are emitted as PDF Form XObject groups through the
+  scene (not yet deduplicated into one shared XObject per saved resource).
+  `tests/luatex_more.rs` is now 30 tests and `tests/dvi.rs` covers
+  `\gleaders`.  Remaining caveats: box-resource forms are per placement
+  rather than a single reusable XObject keyed by resource id; `\pdffeedback`
+  object numbers are engine-local (the raw PDF writer renumbers objects);
+  `\pdfextension`/`\dviextension` still cover the common keyword subset,
+  and some deferred literal token expansion timing remains immediate.
+  Earlier in the sweep 68 parameter-family names
   followed
   as eqtb slots: the `assign_int` group (hyphenation/math/shaping/draft/
   synctex/protrusion), the twelve direction/direction-mode codes
