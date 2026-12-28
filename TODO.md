@@ -35,10 +35,16 @@ clippy and wasm checks are green.  Both reference transcript suites are
 **green**: `trip.py` reaches `EndOfInput` with **88** complaints agreeing
 with `trip.log` (floor 88), and `etrip.py` reports **3833 transcript lines
 match** `etrip.log`.  `python3 tools/gates.py --strict` reports **16 ok,
-0 skipped, 0 failed**.  Workspace release tests are **2517 passed / 0
+0 skipped, 0 failed**.  Workspace release tests are **2618 passed / 0
 failed**.  The GATE-03 focused log matrix is **10/10** across
-pdftex/xetex/luatex (`microtype`, `protrusion`, `graphics`, `hyperref`).
-The last two failures were resolved on the reference semantics:
+pdftex/xetex/luatex (`microtype`, `protrusion`, `graphics`, `hyperref`);
+`package-matrix --compare log` is **28 passed / 3 known / 3 visible skips**
+with its baseline shrunk from 35 entries to 3 (only `babel:luatex`,
+`beamer:luatex`, `polyglossia:xetex`).  `unicode-math:xetex` now matches
+the reference log after XeTeX OpenType font-name feature parsing (`+ssty`)
+and GSUB alternate substitution at style layout, and multi-caret `^^^^XXXX`
+input reduction is implemented for Unicode personalities.  The last two
+failures were resolved on the reference semantics:
 MATH constant 54 goes through XeTeX's `D2Fix` (`-364379`, verified against
 `xelatex`'s `\fontdimen 64`), and shaping glyph offsets are derived from
 XeTeX's quantized absolute glyph locations after the running pen instead of
@@ -2897,7 +2903,8 @@ below keep their measured counts; this paragraph is the current scoreboard.
   (`--compare both`) still fails on the known Prelum tight-page/resvg
   baseline (first difference at 567,531); microtype xetex/luatex format
   blockers remain.
-  *Status 2026-12-28 (GATE-03 focused log matrix green):* `\XeTeXglyph`
+  *Status 2026-12-28 (GATE-03 focused log matrix green; Unicode math features):*
+  `\XeTeXglyph`
   now sets a native glyph node from XeTeX's `scan_int` 0..65535 with
   `measure_native_glyph` metrics (`height_base`/`depth_base` from hhea
   ascent/descent when `\XeTeXuseglyphmetrics=0`); `\XeTeXglyphindex` and
@@ -2919,6 +2926,23 @@ below keep their measured counts; this paragraph is the current scoreboard.
   pixel comparison (reader hinting/quantization on tiny text, no gate03
   baseline yet), font expansion (`\pdfadjustspacing`/`\efcode` expansion),
   and microtype margin-kern variation.
+  *Status 2026-12-28 (Unicode math features, caret reduction and OT queries):*
+  XeTeX font names now parse `+tag[=value]`/`-tag` OpenType feature switches;
+  `OtfFont` applies GSUB alternate lookups (`ssty`) after cmap so the
+  script/scriptscript font instances select `two.st`/`two.sts`; native math
+  scalar-to-glyph mapping moved to layout time (`MathChar::glyph`,
+  `resolve_glyph`, memo digests).  XeTeX/LuaTeX lexers reduce `^^^...` up to
+  six carets plus matching hex digits while pdftex keeps `^^X`/`^^XY`, and
+  `^^9e` stays one 0x9E byte in 8-bit engines (`latex.ltx`'s `\uccode`
+  lines).  `\XeTeXOTcountscripts`/`languages`/`scripttag`/`countfeatures`/
+  `languagetag`/`featuretag` answer from `prelum-shape`'s OT tag tables.
+  Verified: `unicode-math:xetex` passes; package-matrix log **28 passed,
+  3 known, 3 visible skips**, baseline shrunk **35→3**; workspace release
+  tests **2618 / 0**; gate03 log **10/10**; tools tests 277; clippy/wasm
+  clean; webmap re-blessed.  Remaining: `\XeTeXlinebreakLocale`/
+  `\XeTeXinputEncoding`/`\XeTeXdefaultEncoding` and C1/C2/C3/C7 work;
+  `babel:luatex`, `beamer:luatex`, `polyglossia:xetex` stay known package
+  failures.
 
 ## Parallel workstreams (see `PLAN.md` for ownership matrix)
 

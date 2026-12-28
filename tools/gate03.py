@@ -232,41 +232,6 @@ def reference_markers(
     return pm.extract_marked_region(normalized)
 
 
-def font_program_args() -> list[str]:
-    """The map and encoding files a TeX Live font program name needs.
-
-    A font the map names can live under a different file name
-    (`rm-lmr10` -> `lmr10.pfb`) and carry an encoding (`lm-rm.enc`); the
-    reference engines read the system map through kpathsea, while Prelum
-    takes the same map and encoding directories as the pgf gates do.
-    """
-    args: list[str] = []
-    for mapping in (
-        "/var/lib/texmf/fonts/map/pdftex/updmap/pdftex.map",
-        "/usr/share/texlive/texmf-dist/fonts/map/dvips/tetex/psfonts.map",
-        "/usr/share/texmf/fonts/map/dvips/lm/lm.map",
-    ):
-        if pathlib.Path(mapping).is_file():
-            args += ["--map-file", mapping]
-            break
-    seen: set[pathlib.Path] = set()
-    for root_name in (
-        "/usr/share/texmf/fonts/enc",
-        "/usr/share/texlive/texmf-dist/fonts/enc",
-        "/usr/local/texlive/texmf-dist/fonts/enc",
-    ):
-        root = pathlib.Path(root_name)
-        if not root.is_dir():
-            continue
-        for file in sorted(root.rglob("*.enc"), key=str):
-            parent = file.parent.resolve()
-            if parent in seen:
-                continue
-            seen.add(parent)
-            args += ["--encoding-dir", str(parent)]
-    return args
-
-
 def prelum_args(
     document,
     personality: str,
@@ -281,7 +246,6 @@ def prelum_args(
     args = pm.prelum_args(
         document, personality, fmt, outdir, inputs, fonts, lua=lua
     )
-    args += font_program_args()
     if output != "svg":
         index = args.index("-T")
         args[index + 1] = output
