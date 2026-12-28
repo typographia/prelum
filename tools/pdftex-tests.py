@@ -24,6 +24,7 @@ import functools
 import pathlib
 import re
 import shutil
+import subprocess
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -32,6 +33,22 @@ import texref
 
 TESTS = texref.REFS / "engines/texlive-source/texk/web2c/pdftexdir/tests"
 BASELINE = texref.ROOT / "tools" / "pdftex-tests.baseline"
+
+
+def cli(given: str | None) -> pathlib.Path:
+    if given:
+        return texref.prelum_cli(given)
+    exe = texref.ROOT / "target" / "debug" / ("prelum.exe" if sys.platform == "win32" else "prelum")
+    # Earlier gates rebuild the shared debug CLI with other feature sets
+    # (for example lua only); the pdf tests need `pdf`, and asking for `lua`
+    # too keeps the binary usable by the luatex gate that runs after this one.
+    subprocess.run(
+        ["cargo", "build", "-q", "-p", "prelum-cli", "--features", "lua,pdf"],
+        cwd=texref.ROOT,
+        check=False,
+        capture_output=True,
+    )
+    return exe
 
 
 def fresh_work(root: pathlib.Path, name: str) -> pathlib.Path:
@@ -313,7 +330,7 @@ def main() -> int:
     if not TESTS.is_dir():
         return texref.skip(f"no pdftex reference tests at {TESTS}")
 
-    binary = texref.prelum_cli(args.cli)
+    binary = cli(args.cli)
     if not binary.exists():
         return texref.fail(f"no prelum binary at {binary}")
 

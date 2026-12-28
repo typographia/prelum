@@ -24,19 +24,24 @@ primitives tex 322/322, eTeX 72/72, pdfTeX 429/546, XeTeX 494/494, LuaTeX
 trip agreement 72/197; plain 7/7, LaTeX corpus 6/6; no PDF output; no
 incremental cache/diff code yet.
 
-**Current status (2026-12-27, measured):** all four reference ledgers are
+**Current status (2026-12-28, measured):** all four reference ledgers are
 empty — `latex-testfiles` 1785 passed / 0 known, `xetex-tests` 4 / 0,
 `pdftex-tests` 4 / 0 (4 visible fixture skips), `luatex-tests` 1 / 0.
 Primitives: tex 322/322, eTeX 72/72, pdfTeX 481/546, XeTeX 494/494,
-LuaTeX 173/173 (all command names implemented; semantic caveats in LUA-01 status).  `prelum-expand`/`input`/`par`/`font-tfm`/`pdf`/`svg`, CLI
-with `--features lua,pdf`, tools unit tests (277), obligations
-(1387/1387), clippy and wasm checks are green.  **Still red:** `trip.py`
-(the alignment preamble loop at `trip.tex:337`, the `\def\a}` missing-brace
-case, and outer-macro runaway recovery are fixed; the second pass now
-advances past line 380, but alignment-preamble recovery around lines
-407-420 leaves it scanning to EOF without reaching `\end`, so the nonstop
-run ends with "no legal `\end` found" instead of `EndOfInput`) and `etrip.py` (first normalized difference at line 315: extra page
-numbers `1 (l.243) 0 (l.244) 1 (l.245)`).  The historical status blocks
+LuaTeX 173/173 (all command names implemented; semantic caveats in LUA-01
+status).  `prelum-expand`/`input`/`par`/`font-tfm`/`pdf`/`svg`, CLI with
+`--features lua,pdf`, tools unit tests (277), obligations (1387/1387),
+clippy and wasm checks are green.  Both reference transcript suites are
+**green**: `trip.py` reaches `EndOfInput` with **88** complaints agreeing
+with `trip.log` (floor 88), and `etrip.py` reports **3833 transcript lines
+match** `etrip.log`.  `python3 tools/gates.py --strict` reports **16 ok,
+0 skipped, 0 failed**.  Workspace release tests are **2513 passed / 2
+failed**; the two failures are existing font/shape numeric expectations
+(`the_metrics_bridge_serves_the_math_tables` -364379 vs -364380 and
+`a_gpos_mark_gets_the_anchor_offset` -28159 vs -28160).  The e-Trip round
+restored web2c `log_openout` tracing (configurable, off in the e-Trip
+harness), fixed show/error context line termination, and exposed
+`\ignoreprimitiveerror` on XeTeX/LuaTeX.  The historical status blocks
 below keep their measured counts; this paragraph is the current scoreboard.
 
 ## P0 — Stabilise the baseline and unlock measurement

@@ -147,7 +147,9 @@ def main() -> int:
         "--font-dir", str(tfm.parent),
     ]
     fmt = work / "etrip.fmt"
-    env = dict(os.environ, **WIDTHS)
+    # The reference transcript predates web2c's log_openout trace (the
+    # e-TeX run that produced it never emitted `\openout<n> = ...`).
+    env = dict(os.environ, **WIDTHS, log_openout="0")
     built = subprocess.run(
         [
             str(binary), "-ini", wrapper.name, *dirs,

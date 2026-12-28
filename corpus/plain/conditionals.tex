@@ -2,9 +2,9 @@
 % a document is the only thing that proves they still work through a format.
 \newif\iffoo
 \footrue
-\iffoo \else \errmessage{\string\newif\space did not take the true branch}\fi
+\iffoo \else \errmessage{newif did not take the true branch}\fi
 \foofalse
-\iffoo \errmessage{\string\newif\space stayed true after \string\foofalse}\fi
+\iffoo \errmessage{newif stayed true after \string\foofalse}\fi
 \count0=0
 \loop
     \ifnum\count0<3

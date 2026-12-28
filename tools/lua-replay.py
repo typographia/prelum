@@ -28,10 +28,10 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 LUA_FEATURE_MESSAGE = "needs a build with the `lua` feature"
 
-DOCUMENT = r"""\directlua{tex.sprint("\\message{CLOCK[", os.clock(), "]}")}
-\directlua{tex.sprint("\\message{TIME[", os.time(), "]}")}
-\directlua{tex.sprint("\\message{DATE[", os.date("!*t").year, "]}")}
-\directlua{tex.sprint("\\message{ENV[", os.getenv("PRELUML_REPLAY_PROBE"), "]}")}
+DOCUMENT = r"""\directlua{tex.sprint(string.char(92) .. "message{CLOCK[", os.clock(), "]}")}
+\directlua{tex.sprint(string.char(92) .. "message{TIME[", os.time(), "]}")}
+\directlua{tex.sprint(string.char(92) .. "message{DATE[", os.date("!*t").year, "]}")}
+\directlua{tex.sprint(string.char(92) .. "message{ENV[", os.getenv("PRELUML_REPLAY_PROBE"), "]}")}
 \vbox{\hrule width 10pt height 2pt}
 \end
 """
