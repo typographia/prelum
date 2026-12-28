@@ -35,8 +35,10 @@ clippy and wasm checks are green.  Both reference transcript suites are
 **green**: `trip.py` reaches `EndOfInput` with **88** complaints agreeing
 with `trip.log` (floor 88), and `etrip.py` reports **3833 transcript lines
 match** `etrip.log`.  `python3 tools/gates.py --strict` reports **16 ok,
-0 skipped, 0 failed**.  Workspace release tests are **2515 passed / 0
-failed**.  The last two failures were resolved on the reference semantics:
+0 skipped, 0 failed**.  Workspace release tests are **2517 passed / 0
+failed**.  The GATE-03 focused log matrix is **10/10** across
+pdftex/xetex/luatex (`microtype`, `protrusion`, `graphics`, `hyperref`).
+The last two failures were resolved on the reference semantics:
 MATH constant 54 goes through XeTeX's `D2Fix` (`-364379`, verified against
 `xelatex`'s `\fontdimen 64`), and shaping glyph offsets are derived from
 XeTeX's quantized absolute glyph locations after the running pen instead of
@@ -2895,6 +2897,28 @@ below keep their measured counts; this paragraph is the current scoreboard.
   (`--compare both`) still fails on the known Prelum tight-page/resvg
   baseline (first difference at 567,531); microtype xetex/luatex format
   blockers remain.
+  *Status 2026-12-28 (GATE-03 focused log matrix green):* `\XeTeXglyph`
+  now sets a native glyph node from XeTeX's `scan_int` 0..65535 with
+  `measure_native_glyph` metrics (`height_base`/`depth_base` from hhea
+  ascent/descent when `\XeTeXuseglyphmetrics=0`); `\XeTeXglyphindex` and
+  `\lpcode`/`\rpcode` scan native glyph numbers (`/name`, `u<char>`, int)
+  through `scan_glyph_number`.  XeTeX and LuaTeX bind their Unicode math
+  names to the wide math-code implementation (`\Umathcode`/`\Umathcodenum`,
+  `\Umathchardef`..., `\Umathaccent`, `\Uradical`, `\Udelcode...`; `\Uchar`
+  exists under LuaTeX, `\Ucharcat` does not), so `fonttext.ltx` takes its
+  TU/Latin Modern branch under LuaTeX; the LuaTeX format now matches
+  lualatex's `rm-lmr10` fallback after the missing `luaotfload` revert, and
+  `tools/gate03.py` supplies the system map and encoding directories the
+  reference engines read through kpathsea.  Native `Node::Glyph` prints
+  `\<font> glyph#N` in `\showbox` like XeTeX's `glyph_node`.  Verified:
+  `python3 tools/gate03.py --group all --compare log --personality
+  pdftex,xetex,luatex --lua` **10 passed / 0 failed / 0 skipped**; workspace
+  release tests **2517 passed / 0 failed**; `latex-testfiles` **1785 / 0**;
+  `etrip` 3833 lines, `trip` 88 complaints; pdftex/xetex/luatex test gates
+  4/1 passed; tools tests 277 pass; clippy and wasm checks clean.  Remaining:
+  pixel comparison (reader hinting/quantization on tiny text, no gate03
+  baseline yet), font expansion (`\pdfadjustspacing`/`\efcode` expansion),
+  and microtype margin-kern variation.
 
 ## Parallel workstreams (see `PLAN.md` for ownership matrix)
 
