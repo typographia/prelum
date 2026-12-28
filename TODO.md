@@ -35,10 +35,12 @@ clippy and wasm checks are green.  Both reference transcript suites are
 **green**: `trip.py` reaches `EndOfInput` with **88** complaints agreeing
 with `trip.log` (floor 88), and `etrip.py` reports **3833 transcript lines
 match** `etrip.log`.  `python3 tools/gates.py --strict` reports **16 ok,
-0 skipped, 0 failed**.  Workspace release tests are **2513 passed / 2
-failed**; the two failures are existing font/shape numeric expectations
-(`the_metrics_bridge_serves_the_math_tables` -364379 vs -364380 and
-`a_gpos_mark_gets_the_anchor_offset` -28159 vs -28160).  The e-Trip round
+0 skipped, 0 failed**.  Workspace release tests are **2515 passed / 0
+failed**.  The last two failures were resolved on the reference semantics:
+MATH constant 54 goes through XeTeX's `D2Fix` (`-364379`, verified against
+`xelatex`'s `\fontdimen 64`), and shaping glyph offsets are derived from
+XeTeX's quantized absolute glyph locations after the running pen instead of
+quantizing each offset alone, eliminating one-sp drift.  The e-Trip round
 restored web2c `log_openout` tracing (configurable, off in the e-Trip
 harness), fixed show/error context line termination, and exposed
 `\ignoreprimitiveerror` on XeTeX/LuaTeX.  The historical status blocks
