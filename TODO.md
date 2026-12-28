@@ -35,12 +35,12 @@ clippy and wasm checks are green.  Both reference transcript suites are
 **green**: `trip.py` reaches `EndOfInput` with **88** complaints agreeing
 with `trip.log` (floor 88), and `etrip.py` reports **3833 transcript lines
 match** `etrip.log`.  `python3 tools/gates.py --strict` reports **16 ok,
-0 skipped, 0 failed**.  Workspace release tests are **2618 passed / 0
+0 skipped, 0 failed**.  Workspace release tests are **2619 passed / 0
 failed**.  The GATE-03 focused log matrix is **10/10** across
 pdftex/xetex/luatex (`microtype`, `protrusion`, `graphics`, `hyperref`);
-`package-matrix --compare log` is **28 passed / 3 known / 3 visible skips**
-with its baseline shrunk from 35 entries to 3 (only `babel:luatex`,
-`beamer:luatex`, `polyglossia:xetex`).  `unicode-math:xetex` now matches
+`package-matrix --compare log` is **31 passed / 0 failed / 3 environment
+skips** with its ledger empty (the three LuaTeX skips are reference
+`lualatex` missing `luaotfload`).  `unicode-math:xetex` now matches
 the reference log after XeTeX OpenType font-name feature parsing (`+ssty`)
 and GSUB alternate substitution at style layout, and multi-caret `^^^^XXXX`
 input reduction is implemented for Unicode personalities.  The last two
@@ -2287,6 +2287,28 @@ below keep their measured counts; this paragraph is the current scoreboard.
   entries (LuaTeX now 40/173, 203 total known gaps).  Verified workspace
   release tests, etrip 3833, trip 82, tools tests 257.  Remaining: wider
   LuaTeX primitive groups/testfile engine mapping and `config-TU` cases.
+  *Status 2026-12-29 (architecture gap from the package-matrix skips):*
+  probing `fontspec`/`polyglossia`/`unicode-math` under LuaTeX exposed the
+  following blockers, independent of the reference's missing `luaotfload`.
+  (1) `PrimitiveMask::allows(LuaTeX)` inherits the PDFTEX bit, so
+  `\pdftexversion`/`\pdftexrevision` exist and l3kernel builds
+  `c_sys_engine_str = luatexpdftex`; `\sys_if_engine_luatex` is then false
+  and fontspec aborts.  (2) The true LuaTeX surface omits the old pdfTeX
+  `\pdf*` names (and `\filesize`, `\strcmp`, `\TeXXeTstate`, ...); a scan of
+  all 727 eqtb names against pdflatex/xelatex/lualatex found ~70 mask
+  mismatches.  (3) Removing the PDFTEX inheritance makes l3kernel take its
+  LuaTeX branches, which rely on Lua-defined token commands from
+  `expl3.lua` (`token.set_lua`), synchronous `token.scan_*` callbacks into
+  TeX input, `lua-uni-data` tables, and persistence of those command ids
+  across format dump/load; Prelum currently drops `token.set_lua` in
+  `LuaHostChanges::tokens` (only `Meaning` is carried), returns
+  "requires a host hook" from `token_scan`, stubs `lua-uni-data` empty, and
+  has no format-time Lua command table.  A test removing the PDFTEX bit
+  builds the format until l3kernel calls `__kernel_codepoint_data:wn`
+  (followed by `Undefined control sequence`), so this needs the reentrant
+  Lua-command/host-scanner bridge before the corrected primitive masks can
+  land.  `\directlua` blank-line handling was fixed separately (GATE-01);
+  keep the skipped cases as environment skips meanwhile.
 - [ ] **GATE-01 — Package/class matrix and log parity.**
   Extend `corpus/latex2e` (currently 6 docs) to curated matrix: amsmath
   (first blocker fonts/showoutput), graphics, hyperref, fontspec,
@@ -2484,6 +2506,30 @@ below keep their measured counts; this paragraph is the current scoreboard.
   ids because default pixel mode compares Prelum SVG with reference PDF
   hinting; remaining matrix blockers are xetex/luatex format parity,
   microtype/protrusion residuals (`pdftex` now 10/10 log-passing).
+  *Status 2026-12-29 (log matrix clean; skips diagnosed):* resolved the last
+  three known failures.  `babel:luatex` was an engine bug in `\directlua`:
+  TeX reads a blank line as a `\par` token, and the Lua chunk converter
+  emitted literal `\par` into the Lua source (lexer error); LuaTeX writes it
+  as a newline, now implemented by `tokens_to_lua_string` with a regression
+  test.  `beamer:luatex` was an input-path gap: Prelum lacked the system
+  Latin Modern `ot1lmss.fd` (and newer `ot1lmr.fd`), so NFSS fell back to
+  cmss and the width differed; `default_font_definition_dirs` now resolves
+  `lmodern.sty`/`ot1lmss.fd` through kpsewhich before the reference support
+  tree.  `polyglossia:xetex` was a format-input gap: the refs support
+  `hyphen.cfg` is minimal and lacks `\adddialect`/`\l@english`, while the
+  reference format uses babel's system `hyphen.cfg`; the same helper now
+  resolves `hyphen.cfg` through kpsewhich before the support tree.  Full
+  `package-matrix --compare log --personality pdftex,xetex,luatex --lua`:
+  **31 passed / 0 failed / 3 skipped**; `corpus/packages/baseline.txt` is
+  empty.  The three skips (`fontspec`/`polyglossia`/`unicode-math` luatex)
+  are confirmed environment failures: the reference `lualatex` has no
+  `luaotfload` (`kpsewhich luaotfload-main.lua` fails), and the skip reason
+  now says so explicitly.  Probing Prelum on those skipped cases exposed an
+  architecture gap tracked under LUA-01 (below): LuaTeX's personality still
+  inherits the PDFTEX primitive mask, so l3kernel sees `pdftexversion` and
+  computes `c_sys_engine_str=luatexpdftex`; correcting it triggers l3kernel's
+  LuaTeX branches needing `token.set_lua` token commands, reentrant
+  `token.scan_*`, and populated Unicode data, none of which are wired yet.
 - [ ] **GATE-02 — Opt-in LaTeX bundles and remaining reference gates.**
   `required/firstaid` (39 lvt), `required/latex-lab` (420 lvt, pdftex+luatex),
   `required/cyrillic`; J2 trip DVI, J7 PDF oracle, J9 LuaTeX corpus, J10 XDV,
@@ -2938,7 +2984,7 @@ below keep their measured counts; this paragraph is the current scoreboard.
   `languagetag`/`featuretag` answer from `prelum-shape`'s OT tag tables.
   Verified: `unicode-math:xetex` passes; package-matrix log **28 passed,
   3 known, 3 visible skips**, baseline shrunk **35→3**; workspace release
-  tests **2618 / 0**; gate03 log **10/10**; tools tests 277; clippy/wasm
+  tests **2619 / 0**; gate03 log **10/10**; tools tests 277; clippy/wasm
   clean; webmap re-blessed.  Remaining: `\XeTeXlinebreakLocale`/
   `\XeTeXinputEncoding`/`\XeTeXdefaultEncoding` and C1/C2/C3/C7 work;
   `babel:luatex`, `beamer:luatex`, `polyglossia:xetex` stay known package

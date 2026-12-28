@@ -256,6 +256,25 @@ class PackageLocator:
         return dirs
 
 
+def default_font_definition_dirs(locator: PackageLocator) -> list[pathlib.Path]:
+    """Directories holding LaTeX's default font-definition and format files.
+
+    NFSS loads `<encoding><family>.fd` under a name it builds at run time, so
+    the dependency walker cannot see the reference (for example the Latin
+    Modern `ot1lmss.fd` beamer's sans family asks for).  Similarly the format
+    picks up the system `hyphen.cfg` (babel's, which defines `\\adddialect`)
+    through kpathsea before the reference tree's minimal support file.  The
+    reference engine finds all of these through kpathsea; resolve them so
+    Prelum searches the same directories before its fallback support tree.
+    """
+    dirs: list[pathlib.Path] = []
+    for name in ("lmodern.sty", "ot1lmss.fd", "hyphen.cfg"):
+        found = locator.find(name)
+        if found is not None and found.parent not in dirs:
+            dirs.append(found.parent)
+    return dirs
+
+
 def run_command(
     command: list,
     *,
@@ -479,6 +498,7 @@ def resolve_document_dependencies(
         if found is not None:
             roots.append(found)
     dirs = locator.input_dirs(roots) if roots else set()
+    dirs.update(default_font_definition_dirs(locator))
     return DependencyResolution(
         input_dirs=tuple(sorted(dirs, key=str)),
         missing_packages=tuple(sorted(missing_packages)),
@@ -790,6 +810,18 @@ def run_case(
         detail = first_log_problem(ref_log or "") or last_record_line(ref_record)
         if ref_log is None:
             reason = f"reference {reference_name} wrote no log (exit {ref_record.returncode}): {detail}"
+        elif (
+            reference_name == "lualatex"
+            and "luaotfload" in ref_log
+            and (
+                "module 'luaotfload-main' not found" in ref_log
+                or "Error in luaotfload" in ref_log
+            )
+        ):
+            reason = (
+                f"reference {reference_name} environment lacks luaotfload "
+                "(cannot load OpenType fonts)"
+            )
         else:
             reason = f"reference {reference_name} failed (exit {ref_record.returncode}): {detail}"
         result.status = "skip"
@@ -1116,8 +1148,9 @@ def prepare_formats(
     timeout: float,
     no_build_format: bool,
     lua: bool,
+    extra_inputs: list[pathlib.Path] | tuple[pathlib.Path, ...] = (),
 ) -> tuple[dict[str, pathlib.Path], dict[str, str]]:
-    inputs = latex_inputs(latex_dir, work, [SUPPORT])
+    inputs = latex_inputs(latex_dir, work, [*extra_inputs, SUPPORT])
     formats: dict[str, pathlib.Path] = {}
     errors: dict[str, str] = {}
     for personality in personalities:
@@ -1390,11 +1423,16 @@ def main(argv: list[str] | None = None) -> int:
                 timeout=args.timeout,
                 no_build_format=args.no_build_format,
                 lua=args.lua,
+                extra_inputs=default_font_definition_dirs(locator),
             )
             fmt_inputs_base = tuple(
                 dict.fromkeys(
                     [
-                        *latex_inputs(latex_dir, work, [SUPPORT]),
+                        *latex_inputs(
+                            latex_dir,
+                            work,
+                            [*default_font_definition_dirs(locator), SUPPORT],
+                        ),
                         *prologue_input_dirs(locator),
                     ]
                 )
