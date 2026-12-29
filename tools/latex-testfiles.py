@@ -798,6 +798,24 @@ def format_is_current(
     return True
 
 
+def format_inputs_stamp(fmt: pathlib.Path) -> pathlib.Path:
+    return fmt.with_name(fmt.name + ".inputs")
+
+
+def format_inputs_match(fmt: pathlib.Path, inputs: list[pathlib.Path]) -> bool:
+    """Whether a cached format was built from the same input-dir order.
+
+    The input order decides which `fonttext.cfg` wins (generated TU copy vs
+    support OT1 copy), and every format name is shared between config-TU and
+    the other configs, so the freshness check must key on the inputs too.
+    """
+    try:
+        text = format_inputs_stamp(fmt).read_text(encoding="utf-8")
+    except OSError:
+        return False
+    return text == "\n".join(str(path) for path in inputs)
+
+
 def use_pdflatex_format(mode: str, bundle_names: list[str] | tuple[str, ...]) -> bool:
     """Whether pdftex runs should load pdftexconfig before latex.ltx.
 
@@ -940,6 +958,9 @@ def build_format(
     if not fmt.exists() or format_personality(fmt) != name:
         detail = (record.stdout + record.stderr).strip().splitlines()[:3]
         return False, f"{fmt.name} build: exit {record.returncode} {detail}"
+    format_inputs_stamp(fmt).write_text(
+        "\n".join(str(path) for path in inputs), encoding="utf-8"
+    )
     return True, ""
 
 
@@ -1390,6 +1411,12 @@ def main() -> int:
         spec = (personality, pdflatex)
         if spec not in format_specs:
             format_specs.append(spec)
+    # l3build overwrites the generated `fonttext.cfg` dump with the support
+    # copy (plain OT1 for every engine) in every config except config-TU; the
+    # Unicode config keeps the dump and the Unicode engines' TU/Latin Modern
+    # defaults.
+    tu_only = all(config == "config-TU" for _, _, config, _, _ in cases)
+    base_inputs = latex_inputs(latex_dir, work, [SUPPORT], extra_first=not tu_only)
     formats = {}
     for personality, pdflatex in format_specs:
         fmt = format_path(work, personality, pdflatex=pdflatex)
@@ -1409,15 +1436,9 @@ def main() -> int:
                 binary,
                 pdflatex=pdflatex,
             ),
-        ):
+        ) and format_inputs_match(fmt, base_inputs):
             formats[(personality, pdflatex)] = fmt
             continue
-        # l3build overwrites the generated `fonttext.cfg` dump with the
-        # support copy (plain OT1 for every engine) in every config except
-        # config-TU; the Unicode config keeps the dump and the Unicode
-        # engines' TU/Latin Modern defaults.
-        tu_only = all(config == "config-TU" for _, _, config, _, _ in cases)
-        base_inputs = latex_inputs(latex_dir, work, [SUPPORT], extra_first=not tu_only)
         built, reason = build_format(
             binary,
             latex_dir,

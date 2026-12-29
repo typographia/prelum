@@ -280,6 +280,20 @@ class FormatTest(unittest.TestCase):
             os.utime(source, ns=(3_000_000_000, 3_000_000_000))
             self.assertFalse(ltf.format_is_current(fmt, "xetex", [source]))
 
+    def test_format_inputs_match_tracks_input_order(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            fmt = root / "latex.fmt"
+            fmt.write_bytes(self.header(1))
+            generated = root / "generated"
+            support = root / "support"
+            self.assertFalse(ltf.format_inputs_match(fmt, [generated, support]))
+            ltf.format_inputs_stamp(fmt).write_text(
+                f"{generated}\n{support}", encoding="utf-8"
+            )
+            self.assertTrue(ltf.format_inputs_match(fmt, [generated, support]))
+            self.assertFalse(ltf.format_inputs_match(fmt, [support, generated]))
+
     def test_build_format_uses_personality_specific_args_and_name(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)

@@ -34,21 +34,22 @@ family/style resolution and colour/`szss`/nominal-character/ligature
 hyphenation semantics, LuaTeX `math_kern`/italic-correction subtypes,
 `\pdfdest` whatsit descriptors, XeTeX native-glyph metric zone snapping
 and dash-break word splitting, and transcript normalization of raw control
-bytes.  Primitives: tex 322/322, eTeX 72/72, pdfTeX 516/546, XeTeX 494/494,
-LuaTeX 173/173 (all command names implemented; semantic caveats in LUA-01
-status).  `prelum-expand`/`input`/`par`/`font-tfm`/`pdf`/`svg`, CLI with
-`--features lua,pdf`, tools unit tests (278), obligations (1387/1387, all
-82 specs clean against the ledger), clippy and wasm checks are green.
+bytes.  Primitives: tex 322/322, eTeX 72/72, pdfTeX 546/546, XeTeX 494/494,
+LuaTeX 173/173 (all reference command names implemented; semantic caveats in
+LUA-01 status).  `prelum-expand`/`input`/`par`/`font-tfm`/`pdf`/`svg`, CLI
+with `--features lua,pdf`, tools unit tests (279), obligations (1387/1387,
+all 82 specs clean against the ledger), clippy and wasm checks are green.
 Both reference transcript suites are **green**: `trip.py` reaches
 `EndOfInput` with **88** complaints agreeing with `trip.log` (floor 88),
 and `etrip.py` reports **3833 transcript lines match** `etrip.log`.
-Every gate command is green (harness 278, layers 0 problems, plain corpus
+Every gate command is green (harness 279, layers 0 problems, plain corpus
 7/7, latex-format reproducible, latex-corpus 6/6, lua-replay, primitives
-14 known gaps only, refspec, pdftex/xetex/luatex-tests, specs).  Workspace
-release tests are **2634 passed / 0 failed**.  Opt-in bundles:
+0 known gaps, refspec, pdftex/xetex/luatex-tests, specs).  Workspace release
+tests are **2640 passed / 0 failed**.
+Opt-in bundles:
 `required/cyrillic` **2 passed / 0 known** with an empty ledger and
 `required/firstaid` **51 passed / 15 known** (ledger 52 -> 15); the full
-`required/latex-lab` matrix still reports 283 new failures.  The GATE-03 focused log
+`required/latex-lab` matrix still reports **255** new failures (was 283).  The GATE-03 focused log
 matrix is **7 passed / 0 failed / 3 environment skips** (`microtype`,
 `protrusion`, `graphics`, `hyperref`, with every LuaTeX case skipped for
 the reference `lualatex`'s missing `luaotfload`).  `package-matrix
@@ -1494,7 +1495,29 @@ below keep their measured counts; this paragraph is the current scoreboard.
   (+4 fixture skips), default latex-testfiles 1785/0 and config-TU 38/0.
   Remaining 14: xform/refobj/thread families, pdffontname/pdffontobjnum/
   pdfpageref/pdfxformname/pdfximagebbox, pdfsnapy, pdfcopyfont and
-  pdftexbanner.
+  pdftexbanner (all closed by the next status entry).
+  *Status 2026-12-30 (final 14 pdfTeX primitives):* closed every remaining
+  pdfTeX name: `tools/primitives.baseline` is now empty and
+  `check-primitives.py` reports pdftexdir **546/546**, 0 known gaps overall.
+  Added `pdffontname`/`pdffontobjnum` (shared lazy font-object table),
+  `pdfpageref`, `pdfxformname`, `pdfximagebbox` (PDF page box recorded in
+  `PdfXImage.bbox`), `pdftexbanner`, `pdflastxform`, `pdfcopyfont` (aliases
+  LuaTeX's `\copyfont` handler), `pdfxform`/`pdfrefxform` (forms stored in
+  `box_resources` with `xform_names`; `PDF_REFXFORM_TAG` prints
+  `\pdfrefxform(h+d)xw` in `\showbox` and makes the scene draw the form),
+  `pdfrefobj`, `pdfsnapy` (glue-carrying extension marker), and
+  `pdfthread`/`pdfstartthread` (num/name identifiers); `PdfWhat` gains
+  `RefObj` and `Thread`, ignored by the scene walker.  Tests: six new
+  `tests/pdf_primitives.rs` cases and a scene form-rendering case.  Also
+  fixed the harness format cache to key on input-dir order
+  (`format_inputs_stamp`), because config-TU and other configs share
+  `latex.fmt` and a TU-built format made non-TU bundles fail spuriously:
+  `tools/tests/test_latex_testfiles.py` gained
+  `test_format_inputs_match_tracks_input_order` (279 tools tests).
+  Verified: workspace tests green, default latex-testfiles 1785/0,
+  config-TU (with `--luatex`) 38/0, firstaid 51/15, cyrillic 2/0,
+  latex-lab 255 new failures, pdftex-tests 4/0 (+4 fixture skips),
+  clippy/wasm/layers clean.
 - [ ] **PDF-05 — Graphics/image engine path (B4/C6/J11).**
   PNG/JPEG/PDF inclusion, EPS/PS driver messages, UTF-8 filenames,
   `\XeTeXpicfile`/`\XeTeXpdffile` + XDV image opcode, image corpus gate.
