@@ -366,6 +366,10 @@ def normalize_transcript(
     def flush(raw: str) -> str | None:
         """Normalize one logical line; None drops it."""
         nonlocal drop_fd
+        # l3build's `Tidy up to ^^ notation`: TeX logs may contain raw
+        # control bytes (LuaTeX prints tab and friends literally).
+        for code in range(32):
+            raw = raw.replace(chr(code), "^^" + chr(64 + code))
         if drop_fd:
             if ")" in raw:
                 drop_fd = False

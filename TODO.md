@@ -24,30 +24,42 @@ primitives tex 322/322, eTeX 72/72, pdfTeX 429/546, XeTeX 494/494, LuaTeX
 trip agreement 72/197; plain 7/7, LaTeX corpus 6/6; no PDF output; no
 incremental cache/diff code yet.
 
-**Current status (2026-12-29, measured):** all four reference ledgers are
-empty — `latex-testfiles` 1785 passed / 0 known, `xetex-tests` 4 / 0,
+**Current status (2026-12-30, measured):** all reference ledgers are
+empty and the third-wave LuaLaTeX/XeTeX `config-TU` slice is **green**:
+base `config-TU` **38 passed / 0 known** (LuaTeX and XeTeX) together with
+default `latex-testfiles` **1785 passed / 0 known**, `xetex-tests` 4 / 0,
 `pdftex-tests` 4 / 0 (4 visible fixture skips), `luatex-tests` 1 / 0.
-Primitives: tex 322/322, eTeX 72/72, pdfTeX 481/546, XeTeX 494/494,
+The third wave closed the remaining `config-TU` gaps: OpenType `name:`
+family/style resolution and colour/`szss`/nominal-character/ligature
+hyphenation semantics, LuaTeX `math_kern`/italic-correction subtypes,
+`\pdfdest` whatsit descriptors, XeTeX native-glyph metric zone snapping
+and dash-break word splitting, and transcript normalization of raw control
+bytes.  Primitives: tex 322/322, eTeX 72/72, pdfTeX 481/546, XeTeX 494/494,
 LuaTeX 173/173 (all command names implemented; semantic caveats in LUA-01
 status).  `prelum-expand`/`input`/`par`/`font-tfm`/`pdf`/`svg`, CLI with
-`--features lua,pdf`, tools unit tests (277), obligations (1387/1387),
-clippy and wasm checks are green.  Both reference transcript suites are
-**green**: `trip.py` reaches `EndOfInput` with **88** complaints agreeing
-with `trip.log` (floor 88), and `etrip.py` reports **3833 transcript lines
-match** `etrip.log`.  `python3 tools/gates.py --strict` reports **16 ok,
-0 skipped, 0 failed**.  Workspace release tests are **2627 passed / 0
-failed**.  The GATE-03 focused log matrix is **10/10** across
-pdftex/xetex/luatex (`microtype`, `protrusion`, `graphics`, `hyperref`);
-`package-matrix --compare log` is **31 passed / 0 failed / 3 environment
-skips** with its ledger empty (the three LuaTeX skips are reference
-`lualatex` missing `luaotfload`).  `unicode-math:xetex` now matches
-the reference log after XeTeX OpenType font-name feature parsing (`+ssty`)
+`--features lua,pdf`, tools unit tests (277), obligations (1387/1387, all
+82 specs clean against the ledger), clippy and wasm checks are green.
+Both reference transcript suites are **green**: `trip.py` reaches
+`EndOfInput` with **88** complaints agreeing with `trip.log` (floor 88),
+and `etrip.py` reports **3833 transcript lines match** `etrip.log`.
+Every gate command is green (harness 277, layers 0 problems, plain corpus
+7/7, latex-format reproducible, latex-corpus 6/6, lua-replay, primitives
+65 known gaps only, refspec, pdftex/xetex/luatex-tests, specs).  Workspace
+release tests are **2628 passed / 0 failed**.  The GATE-03 focused log
+matrix is **7 passed / 0 failed / 3 environment skips** (`microtype`,
+`protrusion`, `graphics`, `hyperref`, with every LuaTeX case skipped for
+the reference `lualatex`'s missing `luaotfload`).  `package-matrix
+--compare log --lua` is
+**22 passed / 0 failed / 12 environment skips** with its ledger empty: all
+LuaTeX cases skip because the installed reference `lualatex` lacks
+`luaotfload` and falls back to OT1, which cannot be compared with Prelum's
+now working luaotfload TU output.  `unicode-math:xetex` matches the
+reference log after XeTeX OpenType font-name feature parsing (`+ssty`)
 and GSUB alternate substitution at style layout, and multi-caret `^^^^XXXX`
-input reduction is implemented for Unicode personalities.  The last two
-failures were resolved on the reference semantics:
-MATH constant 54 goes through XeTeX's `D2Fix` (`-364379`, verified against
-`xelatex`'s `\fontdimen 64`), and shaping glyph offsets are derived from
-XeTeX's quantized absolute glyph locations after the running pen instead of
+input reduction is implemented for Unicode personalities.  MATH constant 54
+goes through XeTeX's `D2Fix` (`-364379`, verified against `xelatex`'s
+`\fontdimen 64`), and shaping glyph offsets are derived from XeTeX's
+quantized absolute glyph locations after the running pen instead of
 quantizing each offset alone, eliminating one-sp drift.  The e-Trip round
 restored web2c `log_openout` tracing (configurable, off in the e-Trip
 harness), fixed show/error context line termination, and exposed

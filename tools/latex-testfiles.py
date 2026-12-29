@@ -1404,7 +1404,12 @@ def main() -> int:
         ):
             formats[(personality, pdflatex)] = fmt
             continue
-        base_inputs = latex_inputs(latex_dir, work, [SUPPORT], extra_first=True)
+        # l3build overwrites the generated `fonttext.cfg` dump with the
+        # support copy (plain OT1 for every engine) in every config except
+        # config-TU; the Unicode config keeps the dump and the Unicode
+        # engines' TU/Latin Modern defaults.
+        tu_only = all(config == "config-TU" for _, _, config, _, _ in cases)
+        base_inputs = latex_inputs(latex_dir, work, [SUPPORT], extra_first=not tu_only)
         built, reason = build_format(
             binary,
             latex_dir,
@@ -1444,9 +1449,21 @@ def main() -> int:
             wanted.update(names)
         location_cache: dict = {}
         locations = resolve_via_kpsewhich(wanted, kpse, location_cache)
+        # LaTeX loads font definition files at font-selection time, so the
+        # test file never names them.  kpathsea still finds the standard
+        # Latin Modern encodings (e.g. omslmr.fd) in the system tree.
+        font_def_locations = resolve_via_kpsewhich(["omslmr.fd"], kpse, location_cache)
+        font_def_dirs = []
+        for path in font_def_locations.values():
+            if path is not None and path.parent not in font_def_dirs:
+                font_def_dirs.append(path.parent)
         for key, names in referenced.items():
             roots = [locations[name] for name in names if locations.get(name) is not None]
-            system_dirs[key] = resolve_dependency_dirs(roots, kpse, location_cache)
+            dirs = resolve_dependency_dirs(roots, kpse, location_cache)
+            for directory in font_def_dirs:
+                if directory not in dirs:
+                    dirs.append(directory)
+            system_dirs[key] = dirs
 
     tests_root = work / "cases"
     jobs = []

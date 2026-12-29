@@ -384,6 +384,23 @@ def run_case(
         result.reason = reason
         result.checks["reference"] = {"status": "skip", "reason": reason}
         return result
+    luaotfload_missing = (
+        reference_name == "lualatex"
+        and ref_log is not None
+        and (
+            "module 'luaotfload-main' not found" in ref_log
+            or "Error in luaotfload" in ref_log
+        )
+    )
+    if luaotfload_missing:
+        reason = (
+            f"reference {reference_name} environment lacks luaotfload "
+            "(cannot load OpenType fonts)"
+        )
+        result.status = "skip"
+        result.reason = reason
+        result.checks["reference"] = {"status": "skip", "reason": reason}
+        return result
     if ref_record.returncode != 0 or ref_log is None:
         detail = first_log_error(ref_log or "") or diagnostic_detail(ref_record)
         if ref_log is None:
