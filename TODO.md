@@ -35,7 +35,7 @@ clippy and wasm checks are green.  Both reference transcript suites are
 **green**: `trip.py` reaches `EndOfInput` with **88** complaints agreeing
 with `trip.log` (floor 88), and `etrip.py` reports **3833 transcript lines
 match** `etrip.log`.  `python3 tools/gates.py --strict` reports **16 ok,
-0 skipped, 0 failed**.  Workspace release tests are **2620 passed / 0
+0 skipped, 0 failed**.  Workspace release tests are **2627 passed / 0
 failed**.  The GATE-03 focused log matrix is **10/10** across
 pdftex/xetex/luatex (`microtype`, `protrusion`, `graphics`, `hyperref`);
 `package-matrix --compare log` is **31 passed / 0 failed / 3 environment
@@ -2334,6 +2334,34 @@ below keep their measured counts; this paragraph is the current scoreboard.
   `\outputmode` is still DVI in a Prelum format (l3backend-dvips) because
   `luatexconfig.tex` defaults are not applied, and `token.set_macro` has no
   CLI host hook yet (blocks `\lua_load_module:n`/l3backend-luatex.lua).
+  *Status 2026-12-29 (LuaTeX defaults, token.set_macro, format v22):*
+  added the CLI `token.set_macro` host hook (optional catcode-table selector,
+  `global`), LuaTeX defaults `\outputmode=1` and A4
+  `\pagewidth`/`\pageheight` (39158276/55380990sp), the `\pdfvariable`
+  keyword surface used by l3backend/hyperref (`majorversion`,
+  `objcompresslevel`, `linkmargin`, token-list `pageattr`/`pageresources`/
+  `pagesattr` and dedicated slots for `xformattr`/`xformresources`/`pkmode`/
+  `trailerid`), `\pdfextension glyphtounicode` consuming two token lists,
+  `char_given` tokens from `token.put_next` restoring as chardef meanings, and
+  positive catcode-table selectors for Lua `tex.print`/`tex.sprint` (host
+  valid-table snapshot plus engine tokenization under the selected table).
+  Format v22 now serializes every catcode table (`Lexer::catcode_tables`/
+  `restore_catcode_tables`), so `\catcodetable@string` etc. survive a dump;
+  that was the root cause of the pdftexcmds `\pdf@shellescape` failure
+  (`catcode`\0=9` active table vs table 2 output).  `l3backend-luatex.def`
+  and `.lua` now load through `\lua_load_module:n`, and the LuaTeX PDF
+  backend path renders documents.  Verified: workspace release tests
+  **2627 passed / 0 failed**; `package-matrix --compare log --lua` is
+  **31 passed / 0 failed / 3 environment skips** across pdftex/xetex/luatex
+  (the 3 skips remain reference `lualatex` missing `luaotfload`); clippy
+  `-D warnings`, wasm32 checks, `check-layers.py` and obligations are clean.
+  Added tests for `pdfvariable` keywords, `glyphtounicode`,
+  `char_given` put_next, the catcode-table output selector, and format
+  round-tripping of multiple catcode tables.  Remaining caveats: lpeg in
+  `l3backend-luatex.lua` remains a tolerant stub; `set_macro` values with
+  undefined control sequences keep literal fallback tokens; the LuaTeX
+  `\alignmark` `\ifx` quirk inside macro bodies is only matched where
+  definitions need it.
 - [ ] **GATE-01 — Package/class matrix and log parity.**
   Extend `corpus/latex2e` (currently 6 docs) to curated matrix: amsmath
   (first blocker fonts/showoutput), graphics, hyperref, fontspec,
