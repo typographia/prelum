@@ -387,6 +387,7 @@ def build_entries(args) -> list[Entry]:
         "log",
         "--baseline",
         str(baseline_root / "shaping.baseline"),
+        "--lua",
     ]
     if cli is not None:
         shaping_command += ["--cli", str(cli)]
@@ -413,6 +414,8 @@ def build_entries(args) -> list[Entry]:
             "J12 shaping/OTF matrix (fontspec, unicode-math, polyglossia)",
             tuple(shaping_command),
             shaping_skip,
+            True,
+            str(cli) if cli is not None else None,
         )
     )
 

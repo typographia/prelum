@@ -206,7 +206,7 @@ class EntriesTest(unittest.TestCase):
                 entry.id: entry
                 for entry in g02.build_entries(Args(cli=str(fake)))
             }
-            for ident in ("j9-luatex-corpus", "j9-lua-replay"):
+            for ident in ("j9-luatex-corpus", "j9-lua-replay", "j12-shaping"):
                 entry = entries[ident]
                 self.assertTrue(entry.requires_lua, ident)
                 result = g02.run_entry(entry, 10.0)

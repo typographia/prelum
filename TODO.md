@@ -45,7 +45,7 @@ and `etrip.py` reports **3833 transcript lines match** `etrip.log`.
 Every gate command is green (harness 279, layers 0 problems, plain corpus
 7/7, latex-format reproducible, latex-corpus 6/6, lua-replay, primitives
 0 known gaps, refspec, pdftex/xetex/luatex-tests, specs).  Workspace release
-tests are **2640 passed / 0 failed**.
+tests are **2641 passed / 0 failed**.
 Opt-in bundles:
 `required/cyrillic` **2 passed / 0 known** with an empty ledger and
 `required/firstaid` **51 passed / 15 known** (ledger 52 -> 15); the full
@@ -2985,6 +2985,23 @@ below keep their measured counts; this paragraph is the current scoreboard.
   Remaining: `required/latex-lab` full matrix still has 283 new failures
   (first `footmisc-19:pdftex`, undefined control sequence vs tagpdf socket
   tracing), and J2/J11/J12 remain open; GATE-02 stays open.
+  *Status 2026-12-30 (J11/J12 green, trip-dvi magnification):* after the
+  pdfTeX primitive closure, `j11-images` is green at **10 passed / 0 known**
+  (`images.baseline` has no entries) and `j12-shaping` passes with
+  `--lua` and the Lua feature probe (entry now requires Lua): **3 passed**
+  (fontspec/polyglossia/unicode-math xetex), **3 skipped** (reference
+  lualatex lacks luaotfload), **0 known**, `shaping.baseline` emptied.
+  `prepare_mag` (tex.web:6132) now freezes `\mag`: first `true` dimension or
+  shipout sets the frozen value, a later change reports
+  `Incompatible magnification (...); the previous value will be retained
+  (...).` and reverts, and an illegal value reports and becomes 1000;
+  `write_dvi` runs it before the postamble.  `j2-trip-dvi` now passes the
+  preamble magnification check (2000 matches pdftex) and still diverges at
+  DVI command 11 (`down4` differs, page-builder/error-recovery owned by
+  expand), so J2 remains open.  Test
+  `prepare_mag_freezes_and_reverts_later_changes`; full workspace tests
+  **2641 passed / 0 failed**, tools 279, wasm/layers/clippy clean,
+  `trip.py` frontier still 88/88.
 - [ ] **GATE-03 — Microtype hooks/protrusion (A7) and package PDF features.**
   Protrusion/expansion behaviour, margin kern primitives, PDF microtype
   primitives after PDF writer; microtype matrix docs + pixel compare.

@@ -7,6 +7,5 @@
 # and cached v15 formats (--no-build-format): 0 passed, 3 xetex failures
 # recorded; the 3 luatex cases were SKIPped because reference lualatex could
 # not load lmroman10-regular metrics/luaotfload on this host.
-fontspec:xetex
-polyglossia:xetex
-unicode-math:xetex
+# Re-recorded 2026-12-30 with --lua: 3 xetex cases pass, 3 luatex cases skip
+# (reference lualatex lacks luaotfload), no known failures remain.
