@@ -24,7 +24,7 @@ primitives tex 322/322, eTeX 72/72, pdfTeX 429/546, XeTeX 494/494, LuaTeX
 trip agreement 72/197; plain 7/7, LaTeX corpus 6/6; no PDF output; no
 incremental cache/diff code yet.
 
-**Current status (2026-12-28, measured):** all four reference ledgers are
+**Current status (2026-12-29, measured):** all four reference ledgers are
 empty — `latex-testfiles` 1785 passed / 0 known, `xetex-tests` 4 / 0,
 `pdftex-tests` 4 / 0 (4 visible fixture skips), `luatex-tests` 1 / 0.
 Primitives: tex 322/322, eTeX 72/72, pdfTeX 481/546, XeTeX 494/494,
@@ -35,7 +35,7 @@ clippy and wasm checks are green.  Both reference transcript suites are
 **green**: `trip.py` reaches `EndOfInput` with **88** complaints agreeing
 with `trip.log` (floor 88), and `etrip.py` reports **3833 transcript lines
 match** `etrip.log`.  `python3 tools/gates.py --strict` reports **16 ok,
-0 skipped, 0 failed**.  Workspace release tests are **2619 passed / 0
+0 skipped, 0 failed**.  Workspace release tests are **2620 passed / 0
 failed**.  The GATE-03 focused log matrix is **10/10** across
 pdftex/xetex/luatex (`microtype`, `protrusion`, `graphics`, `hyperref`);
 `package-matrix --compare log` is **31 passed / 0 failed / 3 environment
@@ -2309,6 +2309,31 @@ below keep their measured counts; this paragraph is the current scoreboard.
   Lua-command/host-scanner bridge before the corrected primitive masks can
   land.  `\directlua` blank-line handling was fixed separately (GATE-01);
   keep the skipped cases as environment skips meanwhile.
+  *Status 2026-12-29 (Lua command bridge, format v21 and Luatex gate):*
+  implemented the reentrant Lua command bridge: `Meaning::LuaCall { id,
+  expandable }` (format codec tag 18, format version 21), `token.set_lua`,
+  token `put_next` batches, synchronous `token.scan_*` via Piccolo
+  yield/resume, nested Lua calls during engine scan callbacks, and
+  high-water-mark host snapshots; populated the `lua-uni-data` tables from
+  UnicodeData/GraphemeBreak/WordBreak files; taught `tex.cprint` to carry an
+  explicit catcode through chunks; corrected the primitive masks (LuaTeX no
+  longer inherits PDFTEX; `ifcondition`/`suppress*`/`alignmark`/`aligntab`
+  and XeTeX/LuaTeX-only names follow the reference probes); LuaTeX macro
+  definitions treat `\alignmark` and parameter-character control sequences as
+  parameter characters as in LuaTeX; and `status.ini_version` is true during
+  `-ini` so `expl3.lua` adds its `\everyjob` reload and restores the Lua
+  function table after format load.  `latex-luatex.fmt` builds cleanly
+  (8,003,108 bytes, 46,295-byte log), and `package-matrix --compare log
+  --lua` is **31 passed / 0 failed / 3 environment skips** across
+  pdftex/xetex/luatex (the three Luatex skips still need host `luaotfload`).
+  Full workspace release tests are **2620 passed / 0 failed**; tools tests
+  277 pass; release CLI `latex-format` and `latex-corpus` gates pass, and
+  harness/layers/obligations/primitives/refspec/luatex-tests/plain-corpus/
+  lua-replay/trip/etrip/pdftex-tests/xetex-tests gates pass; wasm32 checks
+  for input/expand/format/lua are clean.  Remaining LuaTeX caveats: default
+  `\outputmode` is still DVI in a Prelum format (l3backend-dvips) because
+  `luatexconfig.tex` defaults are not applied, and `token.set_macro` has no
+  CLI host hook yet (blocks `\lua_load_module:n`/l3backend-luatex.lua).
 - [ ] **GATE-01 — Package/class matrix and log parity.**
   Extend `corpus/latex2e` (currently 6 docs) to curated matrix: amsmath
   (first blocker fonts/showoutput), graphics, hyperref, fontspec,
