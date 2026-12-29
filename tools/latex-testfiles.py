@@ -359,9 +359,11 @@ def load_config(base_dir: pathlib.Path, config: str) -> dict:
         if key in build_values:
             settings[key] = build_values[key]
     base_env = {**build_values, "maindir": build_values.get("maindir", "..")}
+    deps_set = False
     deps = parse_checkdeps(build_text, base_env)
     if deps is not None:
         settings["checkdeps"] = [(base_dir / dep).resolve() for dep in deps]
+        deps_set = True
     if config not in (None, "", "build"):
         name = config
         if not name.startswith("config-"):
@@ -382,6 +384,12 @@ def load_config(base_dir: pathlib.Path, config: str) -> dict:
         deps = parse_checkdeps(config_text, base_env)
         if deps is not None:
             settings["checkdeps"] = [(base_dir / dep).resolve() for dep in deps]
+            deps_set = True
+    if not deps_set:
+        # build-config.lua's default: `checkdeps = { maindir .. "/base" }`.
+        default = (base_dir / build_values.get("maindir", "..") / "base").resolve()
+        if default.is_dir():
+            settings["checkdeps"] = [default]
     if not isinstance(settings["checkengines"], list):
         settings["checkengines"] = [settings["checkengines"]]
     return settings
@@ -1457,8 +1465,24 @@ def main() -> int:
         for path in font_def_locations.values():
             if path is not None and path.parent not in font_def_dirs:
                 font_def_dirs.append(path.parent)
+        # LaTeX loads some dependencies dynamically (`\Gin@driver` selects
+        # `pdftex.def`, which then requires `epstopdf-base`), so the `.lvt`
+        # and its kpsewhich closure cannot name them.  A checksearch config
+        # appends the whole kpathsea tree in l3build; scan the shared
+        # reference tree as well so the packages those files name resolve.
+        external_roots = sorted(
+            (
+                path
+                for directory in latex_external_dirs()
+                for path in directory.iterdir()
+                if path.is_file()
+            ),
+            key=str,
+        )
         for key, names in referenced.items():
             roots = [locations[name] for name in names if locations.get(name) is not None]
+            if names:
+                roots.extend(external_roots)
             dirs = resolve_dependency_dirs(roots, kpse, location_cache)
             for directory in font_def_dirs:
                 if directory not in dirs:

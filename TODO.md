@@ -34,18 +34,21 @@ family/style resolution and colour/`szss`/nominal-character/ligature
 hyphenation semantics, LuaTeX `math_kern`/italic-correction subtypes,
 `\pdfdest` whatsit descriptors, XeTeX native-glyph metric zone snapping
 and dash-break word splitting, and transcript normalization of raw control
-bytes.  Primitives: tex 322/322, eTeX 72/72, pdfTeX 481/546, XeTeX 494/494,
+bytes.  Primitives: tex 322/322, eTeX 72/72, pdfTeX 516/546, XeTeX 494/494,
 LuaTeX 173/173 (all command names implemented; semantic caveats in LUA-01
 status).  `prelum-expand`/`input`/`par`/`font-tfm`/`pdf`/`svg`, CLI with
-`--features lua,pdf`, tools unit tests (277), obligations (1387/1387, all
+`--features lua,pdf`, tools unit tests (278), obligations (1387/1387, all
 82 specs clean against the ledger), clippy and wasm checks are green.
 Both reference transcript suites are **green**: `trip.py` reaches
 `EndOfInput` with **88** complaints agreeing with `trip.log` (floor 88),
 and `etrip.py` reports **3833 transcript lines match** `etrip.log`.
-Every gate command is green (harness 277, layers 0 problems, plain corpus
+Every gate command is green (harness 278, layers 0 problems, plain corpus
 7/7, latex-format reproducible, latex-corpus 6/6, lua-replay, primitives
-65 known gaps only, refspec, pdftex/xetex/luatex-tests, specs).  Workspace
-release tests are **2628 passed / 0 failed**.  The GATE-03 focused log
+14 known gaps only, refspec, pdftex/xetex/luatex-tests, specs).  Workspace
+release tests are **2634 passed / 0 failed**.  Opt-in bundles:
+`required/cyrillic` **2 passed / 0 known** with an empty ledger and
+`required/firstaid` **51 passed / 15 known** (ledger 52 -> 15); the full
+`required/latex-lab` matrix still reports 283 new failures.  The GATE-03 focused log
 matrix is **7 passed / 0 failed / 3 environment skips** (`microtype`,
 `protrusion`, `graphics`, `hyperref`, with every LuaTeX case skipped for
 the reference `lualatex`'s missing `luaotfload`).  `package-matrix
@@ -1465,6 +1468,33 @@ below keep their measured counts; this paragraph is the current scoreboard.
   map after the run.  `tools/primitives.baseline` shrank to **198 known gaps**;
   `pdf_map_commands_record_file_and_line_entries` covers file and `+` line
   forms.
+  *Status 2026-12-30 (parameter, escape and extension primitives):*
+  closed 51 of the 65 remaining names, shrinking `tools/primitives.baseline`
+  from 65 to **14 known gaps** (pdftexdir 516/546 implemented).  Added:
+  pdfTeX's PDF configuration integers (gamma/image gamma/hicolor/apply
+  gamma, draftmode, unique resname, pagebox/inclusion options, tracing,
+  gen-to-unicode, inclusion copy font, warning suppressors, omit
+  charset/infodict/procset, ptex-underscore, movechars) with pdftex.web
+  defaults (gamma 1000, imagegamma 2200, hicolor 1) and the
+  `pdfoptionpdfminorversion` alias of `pdfminorversion`; dimension parameters
+  (`pdfpxdimen` = `one_bp` 65782, line-height overrides default
+  `ignore_depth`, `pdfthreadmargin`); the `pdfpkmode` token parameter; the
+  four byte converters (`pdfescapehex`/`name`/`string`/`unescapehex`,
+  `utils.c` spelling on 8-bit bytes); `pdfinsertht`; state directives
+  (`pdfnames`, `pdftrailer`, `pdffontattr`, `pdfincludechars`,
+  `pdfglyphtounicode`, `pdfnobuiltintounicode`, `pdfspacefont`); and the PDF
+  marker whatsits (`pdfinterwordspaceon/off`, `pdffakespace`,
+  `pdfrunninglinkoff/on`, `pdfsnaprefpoint`, `pdfsnapycomp` clamped 0..1000,
+  `pdfendthread`) through `PdfWhat::Extension`, printed by `\showbox` and
+  ignored by the scene walker.  Tests: `tests/pdf_params.rs`
+  defaults/restore/alias/pkmode and `tests/pdf_primitives.rs` escapes,
+  insert height, directives and markers.  Verified `cargo test -p prelum-box
+  -p prelum-scene -p prelum-expand` (1519 passed), clippy/wasm,
+  `check-primitives.py` (14 gaps, nothing new), `pdftex-tests.py` 4/0
+  (+4 fixture skips), default latex-testfiles 1785/0 and config-TU 38/0.
+  Remaining 14: xform/refobj/thread families, pdffontname/pdffontobjnum/
+  pdfpageref/pdfxformname/pdfximagebbox, pdfsnapy, pdfcopyfont and
+  pdftexbanner.
 - [ ] **PDF-05 — Graphics/image engine path (B4/C6/J11).**
   PNG/JPEG/PDF inclusion, EPS/PS driver messages, UTF-8 filenames,
   `\XeTeXpicfile`/`\XeTeXpdffile` + XDV image opcode, image corpus gate.
@@ -2374,6 +2404,18 @@ below keep their measured counts; this paragraph is the current scoreboard.
   undefined control sequences keep literal fallback tokens; the LuaTeX
   `\alignmark` `\ifx` quirk inside macro bodies is only matched where
   definitions need it.
+  *Status 2026-12-30 (third wave closed config-TU):* base `config-TU` is
+  **38 passed / 0 known** for LuaTeX and XeTeX (and default testfiles
+  1785/0): `name:` OpenType family/style resolution and color/szss/nominal-
+  character/ligature-hyphenation semantics, math kern italic subtypes,
+  XeTeX accent zone snapping and dash-break words, `\pdfdest` whatsit
+  descriptors, and Lua control-character transcript normalization.
+  `luatex-tests.py` 1/0 and `lua-replay.py` are green; workspace release
+  tests **2628 passed / 0 failed**.  Remaining caveats: lpeg in
+  `l3backend-luatex.lua` is still a tolerant stub; luaotfload is a host
+  shim (font scanning/color/nominals), not the full Lua package;
+  `set_macro` undefined-cs fallback and the `\alignmark` `\ifx` quirk
+  remain.
 - [ ] **GATE-01 — Package/class matrix and log parity.**
   Extend `corpus/latex2e` (currently 6 docs) to curated matrix: amsmath
   (first blocker fonts/showoutput), graphics, hyperref, fontspec,
@@ -2595,6 +2637,15 @@ below keep their measured counts; this paragraph is the current scoreboard.
   computes `c_sys_engine_str=luatexpdftex`; correcting it triggers l3kernel's
   LuaTeX branches needing `token.set_lua` token commands, reentrant
   `token.scan_*`, and populated Unicode data, none of which are wired yet.
+  *Status 2026-12-30 (all LuaTeX matrix cases are environment skips):*
+  Prelum's luaotfload support now produces TU/Latin Modern output while the
+  installed reference `lualatex` lacks luaotfload and falls back to OT1
+  (exit 0, log `Error in luaotfload: reverting to OT1`).
+  `package-matrix.py` now skips any `lualatex` reference whose log reports
+  the luaotfload error, regardless of exit code.
+  `package-matrix --compare log --lua` is **22 passed / 0 failed / 12
+  environment skips** (all LuaTeX cases), baseline empty.  Remaining: pixel
+  hinting/quantization matrix and `\pdfadjustspacing`/margin-kern variation.
 - [ ] **GATE-02 — Opt-in LaTeX bundles and remaining reference gates.**
   `required/firstaid` (39 lvt), `required/latex-lab` (420 lvt, pdftex+luatex),
   `required/cyrillic`; J2 trip DVI, J7 PDF oracle, J9 LuaTeX corpus, J10 XDV,
@@ -2898,6 +2949,19 @@ below keep their measured counts; this paragraph is the current scoreboard.
   xetex everyjob/format and `wnr10`, J12 expand `\XeTeXOT*`/unicode-math
   blockers, plus base `build:github-0177` UTF-8 `^^XX` regression observed in
   current tree.
+  *Status 2026-12-30 (opt-in harness search and firstaid/cyrillic ledgers):*
+  `load_config` now applies build-config.lua's `checkdeps` default
+  (`maindir/base`) when a bundle does not set it, so `required/cyrillic` sees
+  `minimal.cls`; `bundle:cyrillic` is **2 passed / 0 known** with an empty
+  ledger.  For `checksearch=true` configs the kpsewhich dependency walk also
+  scans the shared reference tree, resolving dynamically loaded driver
+  dependencies (`pdftex.def` -> `epstopdf-base.sty`); `bundle:firstaid` is
+  **51 passed / 15 known** and its ledger shrank 52 -> 15 (stale entries
+  removed).
+
+  Remaining: `required/latex-lab` full matrix still has 283 new failures
+  (first `footmisc-19:pdftex`, undefined control sequence vs tagpdf socket
+  tracing), and J2/J11/J12 remain open; GATE-02 stays open.
 - [ ] **GATE-03 — Microtype hooks/protrusion (A7) and package PDF features.**
   Protrusion/expansion behaviour, margin kern primitives, PDF microtype
   primitives after PDF writer; microtype matrix docs + pixel compare.
@@ -3054,6 +3118,12 @@ below keep their measured counts; this paragraph is the current scoreboard.
   `\XeTeXinputEncoding`/`\XeTeXdefaultEncoding` and C1/C2/C3/C7 work;
   `babel:luatex`, `beamer:luatex`, `polyglossia:xetex` stay known package
   failures.
+  *Status 2026-12-30 (LuaTeX reference skips):* `gate03.py` now skips
+  LuaTeX cases whose reference `lualatex` log reports the missing
+  luaotfload OT1 fallback (same rule as package-matrix).  `gate03 --compare
+  log --lua` is **7 passed / 0 failed / 3 environment skips**.  Remaining
+  unchanged: pixel comparison/hinting, font expansion and margin-kern
+  variation.
 
 ## Parallel workstreams (see `PLAN.md` for ownership matrix)
 

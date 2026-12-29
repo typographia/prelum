@@ -111,6 +111,20 @@ class ConfigTest(unittest.TestCase):
             with self.assertRaises(ltf.ConfigError):
                 ltf.load_config(root, "missing")
 
+    def test_missing_checkdeps_falls_back_to_base_sibling(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            parent = pathlib.Path(tmp)
+            base = parent / "base"
+            base.mkdir()
+            bundle = parent / "required" / "cyrillic"
+            bundle.mkdir(parents=True)
+            (bundle / "build.lua").write_text(
+                'maindir = "../.."\n',
+                encoding="utf-8",
+            )
+            config = ltf.load_config(bundle, "build")
+            self.assertEqual(config["checkdeps"], [base.resolve()])
+
     def test_discovery_filters_unsupported_engines(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
